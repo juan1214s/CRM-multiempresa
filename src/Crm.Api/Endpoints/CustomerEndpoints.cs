@@ -85,6 +85,20 @@ public static class CustomerEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapGet("/{id:long}/timeline", async (long id, int? page, int? pageSize, TimelineService service, CancellationToken ct) =>
+                Results.Ok(await service.GetForCustomerAsync(id, page, pageSize, ct)))
+            .WithName("GetCustomerTimeline")
+            .WithSummary("Historial del cliente, lo más nuevo primero.")
+            .WithDescription(
+                "Cada ítem trae id, type (área.acción, por ejemplo customer.created), data y createdAt. " +
+                "Los eventos se guardan en la misma transacción que el cambio que los produjo y nunca se modifican. " +
+                "page empieza en 1; pageSize vale 20 por defecto y como máximo 100. " +
+                "Un cliente borrado, inexistente o de otra empresa responde 404. No levanta eventos.")
+            .Produces<PagedResult<TimelineItemResponse>>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         return app;
     }
 }

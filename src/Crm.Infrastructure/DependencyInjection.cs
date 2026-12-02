@@ -23,6 +23,7 @@ public static class DependencyInjection
         services.AddScoped<IAccountRepository, AccountRepository>();
         services.AddScoped<IApiKeyRepository, ApiKeyRepository>();
         services.AddScoped<ICustomerRepository, CustomerRepository>();
+        services.AddScoped<ITimelineReader, TimelineReader>();
         services.AddSingleton<IApiKeyHasher, Sha256ApiKeyHasher>();
         return services;
     }

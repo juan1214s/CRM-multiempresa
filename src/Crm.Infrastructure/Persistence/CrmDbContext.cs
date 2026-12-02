@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using Crm.Application;
 using Crm.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,11 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options, ICurren
     public DbSet<Account> Accounts => Set<Account>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
     public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<TimelineEvent> Events => Set<TimelineEvent>();
+
+    // Las mismas convenciones que la API (camelCase): el payload se muestra tal cual
+    // en la línea de tiempo y, más adelante, viaja en el cuerpo de los webhooks.
+    private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
 
     public const string AccountFilter = "Account";
     public const string SoftDeleteFilter = "SoftDelete";
@@ -61,13 +67,55 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options, ICurren
     {
         try
         {
-            await base.SaveChangesAsync(cancellationToken);
+            await SaveWithDomainEventsAsync(cancellationToken);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg)
         {
             // La base es la última defensa ante dos peticiones simultáneas que validaron a la vez.
             throw new ConflictException($"Ya existe un registro con esos datos ({pg.ConstraintName}).", ex);
         }
+    }
+
+    // Outbox: el cambio y su evento se guardan en la misma transacción. Así no puede quedar
+    // un cliente sin su historial, ni un evento (y después un webhook) de algo que no se guardó.
+    private async Task SaveWithDomainEventsAsync(CancellationToken cancellationToken)
+    {
+        var raised = ChangeTracker.Entries<AggregateRoot>()
+            .Select(e => e.Entity)
+            .Where(a => a.DomainEvents.Count > 0)
+            .SelectMany(a => a.DomainEvents.Select(domainEvent => (Aggregate: a, Event: domainEvent)))
+            .ToList();
+
+        if (raised.Count == 0)
+        {
+            await base.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
+        foreach (var aggregate in raised.Select(r => r.Aggregate).Distinct())
+            aggregate.ClearDomainEvents();
+
+        // Si quien llama ya abrió una transacción, la reutilizo y le dejo a él el commit.
+        await using var ownTransaction = Database.CurrentTransaction is null
+            ? await Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
+        // Primer guardado: el cambio en sí. Hace falta antes de crear los eventos
+        // porque un cliente nuevo no tiene Id hasta que Postgres lo genera.
+        await base.SaveChangesAsync(cancellationToken);
+
+        foreach (var (aggregate, domainEvent) in raised)
+        {
+            var accountId = aggregate is IAccountScoped scoped ? scoped.AccountId : CurrentAccountId;
+            var payload = JsonSerializer.Serialize(domainEvent.Payload, PayloadJsonOptions);
+            Events.Add(TimelineEvent.Create(accountId, domainEvent.CustomerId, domainEvent.Type, payload));
+        }
+
+        // Segundo guardado: los eventos. Si falla, el rollback deshace también el primero.
+        await base.SaveChangesAsync(cancellationToken);
+
+        if (ownTransaction is not null)
+            await ownTransaction.CommitAsync(cancellationToken);
     }
 
     // El esquema vive en db/crm.sql con snake_case y no hay migraciones que lo generen,
