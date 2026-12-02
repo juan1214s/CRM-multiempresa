@@ -2,10 +2,13 @@ using Crm.Domain;
 
 namespace Crm.Application;
 
-// El filtro por tracking usa una función propia de Postgres (jsonb @>), así que su
-// especificación vive en Infrastructure. Este puerto deja que Application la combine
-// con las de dominio sin saber que existe Npgsql.
+// Algunos filtros necesitan cosas que solo existen en Infrastructure (una función de Postgres,
+// una subconsulta sobre otra tabla). Este puerto deja que Application los combine con
+// los de dominio sin saber que existen EF Core ni Npgsql.
 public interface ICustomerSpecifications
 {
     Specification<Customer> TrackingEquals(string key, string value);
+
+    // Necesita una subconsulta sobre orders, algo que solo Infrastructure sabe construir.
+    Specification<Customer> MinSpent(decimal minSpent);
 }

@@ -41,6 +41,11 @@ Encabezado `Location: /api/customers/1`.
   "addresses": [],
   "tags": [],
   "notes": [],
+  "marketingConsent": false,
+  "marketingConsentAt": null,
+  "ordersCount": 0,
+  "totalSpent": 0,
+  "lastOrderAt": null,
   "createdAt": "2026-12-02T00:44:50.502467+00:00",
   "updatedAt": "2026-12-02T00:44:50.502467+00:00"
 }
@@ -92,6 +97,7 @@ Todos los filtros son opcionales y se combinan con Y.
 | `status` | string | no | `active` o `blocked`. |
 | `trackingKey` | string | con `trackingValue` | Clave de tracking. |
 | `trackingValue` | string | con `trackingKey` | Valor exacto de esa clave. |
+| `minSpent` | decimal | no | Total gastado mínimo (órdenes `paid`, `shipped` y `delivered`). No negativo. |
 | `page` | entero | no | Empieza en 1. Por defecto 1. |
 | `pageSize` | entero | no | Por defecto 20. Un valor mayor que 100 se reduce a 100. |
 
@@ -112,7 +118,7 @@ Todos los filtros son opcionales y se combinan con Y.
 
 | Código | Cuándo |
 |---|---|
-| 400 | `status` distinto de `active` o `blocked`; `trackingKey` sin `trackingValue` o al revés; `text` o `tag` fuera de límites; `page` o `pageSize` no son números. |
+| 400 | `status` distinto de `active` o `blocked`; `trackingKey` sin `trackingValue` o al revés; `minSpent` negativo; `text` o `tag` fuera de límites; `page` o `pageSize` no son números. |
 | 401 | API key ausente, desconocida o revocada. |
 
 ### Eventos que levanta
@@ -130,6 +136,7 @@ curl -s "http://localhost:5207/api/customers?tag=vip&trackingKey=utm_source&trac
 - **Devuelven una `Expression` y no un `Func`.** EF Core solo traduce a SQL un árbol de expresión. Con un `Func`, la condición se ejecutaría en memoria después de traer todos los clientes de la base.
 - **El filtro por tracking vive en Infrastructure.** Usa `EF.Functions.JsonContains`, que se traduce a `tracking_json @> '{"utm_source":"instagram"}'` y aprovecha el índice GIN `jsonb_path_ops` del esquema. Es una función de Npgsql, así que el dominio no puede conocerla. Application la pide a través del puerto `ICustomerSpecifications` y la combina con las demás sin saber que existe Postgres.
 - **`trackingKey` y `trackingValue` van juntos.** Una clave sin valor podría significar "tiene esa clave con cualquier valor", pero la guía define la búsqueda por pareja exacta. Prefiero rechazarlo con 400 a adivinar.
+- **`minSpent` es una subconsulta.** Suma las órdenes de cada cliente dentro del mismo `WHERE`, así que se combina con los demás filtros y con la paginación. Por qué elegí una subconsulta y no un `JOIN` está en [`docs/decisiones.md`](../decisiones.md).
 - **Rechazo `status=1`.** `Enum.TryParse` acepta números y lo interpretaría como `blocked`. Solo acepto los nombres.
 - **Recorto `pageSize` en vez de rechazarlo.** El límite de 100 protege a la base; pedir 500 no es un error de quien llama, así que le devuelvo 100 y lo indico en `pageSize`.
 - **Ordeno por fecha y luego por Id.** Si dos clientes se crean en el mismo instante, el Id desempata. Así un cliente no salta de una página a otra entre dos consultas.
@@ -149,7 +156,7 @@ Devuelve el detalle de un cliente con su tracking, direcciones, etiquetas y nota
 `id` en la URL. No tiene cuerpo.
 
 ### Respuesta de éxito: 200 OK
-Mismo formato que la respuesta de `POST /api/customers`: direcciones en `addresses`, nombres de etiquetas en `tags` (orden alfabético) y notas en `notes` (de la más nueva a la más vieja).
+Mismo formato que la respuesta de `POST /api/customers`: direcciones en `addresses`, nombres de etiquetas en `tags` (orden alfabético), notas en `notes` (de la más nueva a la más vieja), el consentimiento de marketing y el resumen de compras (`ordersCount`, `totalSpent`, `lastOrderAt`), explicado en [`ordenes.md`](ordenes.md).
 
 ### Errores
 

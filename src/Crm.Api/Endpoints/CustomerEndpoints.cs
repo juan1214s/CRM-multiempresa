@@ -31,6 +31,7 @@ public static class CustomerEndpoints
                 "Devuelve solo clientes de la empresa de la API key que no estén borrados, del más nuevo al más viejo. " +
                 "Filtros opcionales que se combinan con Y: text (email, nombre o apellido), tag, status (active o blocked) " +
                 "y trackingKey + trackingValue, que van siempre juntos. Enviar solo uno de los dos responde 400. " +
+                "minSpent deja solo a los clientes cuyo total gastado (órdenes paid, shipped y delivered) sea mayor o igual al valor. " +
                 "page empieza en 1; pageSize vale 20 por defecto y como máximo 100 (un valor mayor se reduce a 100). No levanta eventos.")
             .Produces<PagedResult<CustomerSummaryResponse>>()
             .ProducesProblem(StatusCodes.Status400BadRequest)

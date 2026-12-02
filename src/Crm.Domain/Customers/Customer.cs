@@ -26,6 +26,8 @@ public sealed partial class Customer : AggregateRoot, IAccountScoped
     public string? Phone { get; private set; }
     public CustomerStatus Status { get; private set; }
     public string TrackingJson { get; private set; } = "{}";
+    public bool MarketingConsent { get; private set; }
+    public DateTimeOffset? MarketingConsentAt { get; private set; }
     public DateTimeOffset? DeletedAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -155,6 +157,22 @@ public sealed partial class Customer : AggregateRoot, IAccountScoped
         Touch();
         Raise(new DomainEvent("customer.tag_removed", () => new { tag = name }, () => Id));
         return true;
+    }
+
+    // El consentimiento tiene valor legal: guardo cuándo cambió y dejo un evento con el valor anterior.
+    // Repetir el mismo valor no es un cambio de opinión del cliente, así que no se registra.
+    public void SetMarketingConsent(bool consent)
+    {
+        if (MarketingConsent == consent)
+            return;
+
+        var previous = MarketingConsent;
+        MarketingConsent = consent;
+        MarketingConsentAt = DateTimeOffset.UtcNow;
+        Touch();
+        Raise(new DomainEvent("customer.consent_changed",
+            () => new { from = previous, to = consent, at = MarketingConsentAt },
+            () => Id));
     }
 
     public void Block() => ChangeStatus(CustomerStatus.Blocked, "customer.blocked");

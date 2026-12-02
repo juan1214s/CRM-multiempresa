@@ -12,6 +12,7 @@ public static class DependencyInjection
         services.AddScoped<TimelineService>();
         services.AddScoped<TagService>();
         services.AddScoped<TaskService>();
+        services.AddScoped<OrderService>();
         return services;
     }
 }

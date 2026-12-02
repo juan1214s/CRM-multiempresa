@@ -19,7 +19,22 @@ public sealed class CustomerTrackingSpecification(string key, string value) : Sp
     }
 }
 
-internal sealed class CustomerSpecifications : ICustomerSpecifications
+// Subconsulta correlacionada: por cada cliente, la suma de sus órdenes que cuentan como gasto.
+// La razón de elegirla está en docs/decisiones.md.
+public sealed class CustomerMinSpentSpecification(IQueryable<Order> orders, decimal minSpent) : Specification<Customer>
+{
+    public override Expression<Func<Customer, bool>> ToExpression()
+    {
+        var source = orders;
+        var min = minSpent;
+        var countsAsSpent = OrderRepository.CountsAsSpent;
+        return c => (source.Where(o => o.CustomerId == c.Id).Where(countsAsSpent).Sum(o => (decimal?)o.Total) ?? 0m) >= min;
+    }
+}
+
+internal sealed class CustomerSpecifications(CrmDbContext db) : ICustomerSpecifications
 {
     public Specification<Customer> TrackingEquals(string key, string value) => new CustomerTrackingSpecification(key, value);
+
+    public Specification<Customer> MinSpent(decimal minSpent) => new CustomerMinSpentSpecification(db.Orders, minSpent);
 }

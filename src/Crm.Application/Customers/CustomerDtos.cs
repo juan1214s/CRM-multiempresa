@@ -29,6 +29,7 @@ public sealed record ReplaceTrackingRequest(Dictionary<string, string>? Tracking
 /// <param name="Status">"active" o "blocked".</param>
 /// <param name="TrackingKey">Clave de tracking. Va siempre junto con trackingValue. Ejemplo: "utm_source".</param>
 /// <param name="TrackingValue">Valor exacto de esa clave. Ejemplo: "instagram".</param>
+/// <param name="MinSpent">Solo clientes cuyo total gastado (órdenes paid, shipped y delivered) sea mayor o igual a este valor. Ejemplo: 100000.</param>
 /// <param name="Page">Página, empezando en 1. Por defecto 1.</param>
 /// <param name="PageSize">Tamaño de página. Por defecto 20, máximo 100.</param>
 public sealed record CustomerSearchRequest(
@@ -37,6 +38,7 @@ public sealed record CustomerSearchRequest(
     string? Status = null,
     string? TrackingKey = null,
     string? TrackingValue = null,
+    decimal? MinSpent = null,
     int? Page = null,
     int? PageSize = null);
 
@@ -84,12 +86,19 @@ public sealed record AddressResponse(
 /// <param name="Addresses">Direcciones del cliente.</param>
 /// <param name="Tags">Nombres de sus etiquetas, en orden alfabético. Ejemplo: ["mayorista", "vip"].</param>
 /// <param name="Notes">Notas internas, de la más nueva a la más vieja.</param>
+/// <param name="MarketingConsent">Si acepta recibir marketing.</param>
+/// <param name="MarketingConsentAt">Cuándo cambió el consentimiento por última vez, en UTC; null si nunca cambió.</param>
+/// <param name="OrdersCount">Cantidad de órdenes registradas, en cualquier estado.</param>
+/// <param name="TotalSpent">Suma de las órdenes paid, shipped y delivered. Las canceladas y reembolsadas no cuentan. Ejemplo: 241524.00.</param>
+/// <param name="LastOrderAt">Fecha de la compra más reciente en UTC; null si no tiene órdenes.</param>
 /// <param name="CreatedAt">Fecha de alta en UTC.</param>
 /// <param name="UpdatedAt">Fecha del último cambio en UTC.</param>
 public sealed record CustomerDetailResponse(
     long Id, string Email, string? FirstName, string? LastName, string? Phone, string Status,
     IReadOnlyDictionary<string, string> Tracking, IReadOnlyList<AddressResponse> Addresses,
     IReadOnlyList<string> Tags, IReadOnlyList<NoteResponse> Notes,
+    bool MarketingConsent, DateTimeOffset? MarketingConsentAt,
+    int OrdersCount, decimal TotalSpent, DateTimeOffset? LastOrderAt,
     DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 
 /// <summary>Cliente en un listado.</summary>

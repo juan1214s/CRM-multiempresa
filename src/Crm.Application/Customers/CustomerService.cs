@@ -5,6 +5,7 @@ namespace Crm.Application;
 public sealed class CustomerService(
     ICustomerRepository customers,
     ITagRepository tags,
+    IOrderRepository orders,
     IUnitOfWork unitOfWork,
     ICurrentAccount currentAccount,
     ICustomerSpecifications specifications)
@@ -21,11 +22,11 @@ public sealed class CustomerService(
 
         customers.Add(customer);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ToDetail(customer);
+        return await ToDetailAsync(customer, cancellationToken);
     }
 
     public async Task<CustomerDetailResponse> GetAsync(long id, CancellationToken cancellationToken = default) =>
-        ToDetail(await LoadAsync(id, cancellationToken));
+        await ToDetailAsync(await LoadAsync(id, cancellationToken), cancellationToken);
 
     public async Task<PagedResult<CustomerSummaryResponse>> ListAsync(CustomerSearchRequest search, CancellationToken cancellationToken = default)
     {
@@ -41,7 +42,7 @@ public sealed class CustomerService(
         var customer = await LoadAsync(id, cancellationToken);
         customer.UpdateProfile(request.FirstName, request.LastName, request.Phone);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ToDetail(customer);
+        return await ToDetailAsync(customer, cancellationToken);
     }
 
     public async Task<CustomerDetailResponse> ReplaceTrackingAsync(long id, ReplaceTrackingRequest request, CancellationToken cancellationToken = default)
@@ -49,7 +50,7 @@ public sealed class CustomerService(
         var customer = await LoadAsync(id, cancellationToken);
         customer.ReplaceTracking(request.Tracking);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ToDetail(customer);
+        return await ToDetailAsync(customer, cancellationToken);
     }
 
     // Cada filtro presente suma una especificación con Y; sin filtros queda All, que no filtra nada.
@@ -72,6 +73,13 @@ public sealed class CustomerService(
             throw new DomainException("trackingKey y trackingValue van siempre juntos.");
         if (hasKey)
             filter = filter.And(specifications.TrackingEquals(search.TrackingKey!.Trim(), search.TrackingValue!));
+
+        if (search.MinSpent is { } minSpent)
+        {
+            if (minSpent < 0)
+                throw new DomainException("minSpent no puede ser negativo.");
+            filter = filter.And(specifications.MinSpent(Money.Round(minSpent)));
+        }
 
         return filter;
     }
@@ -125,7 +133,7 @@ public sealed class CustomerService(
         var customer = await LoadAsync(id, cancellationToken);
         customer.Block();
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ToDetail(customer);
+        return await ToDetailAsync(customer, cancellationToken);
     }
 
     public async Task<CustomerDetailResponse> UnblockAsync(long id, CancellationToken cancellationToken = default)
@@ -133,7 +141,15 @@ public sealed class CustomerService(
         var customer = await LoadAsync(id, cancellationToken);
         customer.Unblock();
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ToDetail(customer);
+        return await ToDetailAsync(customer, cancellationToken);
+    }
+
+    public async Task<CustomerDetailResponse> SetMarketingConsentAsync(long id, SetConsentRequest request, CancellationToken cancellationToken = default)
+    {
+        var customer = await LoadAsync(id, cancellationToken);
+        customer.SetMarketingConsent(request.MarketingConsent);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return await ToDetailAsync(customer, cancellationToken);
     }
 
     public async Task DeleteAsync(long id, CancellationToken cancellationToken = default)
@@ -152,14 +168,18 @@ public sealed class CustomerService(
     private static AddressType ParseAddressType(string? type) =>
         EnumText.Parse<AddressType>(type, "El tipo de dirección debe ser shipping o billing.");
 
-
-
-    private static CustomerDetailResponse ToDetail(Customer c) => new(
-        c.Id, c.Email, c.FirstName, c.LastName, c.Phone, EnumText.ToText(c.Status), c.Tracking,
-        c.Addresses.OrderBy(a => a.Id).Select(ToResponse).ToList(),
-        TagNames(c),
-        c.Notes.OrderByDescending(n => n.CreatedAt).ThenByDescending(n => n.Id).Select(ToResponse).ToList(),
-        c.CreatedAt, c.UpdatedAt);
+    private async Task<CustomerDetailResponse> ToDetailAsync(Customer c, CancellationToken cancellationToken)
+    {
+        var summary = await orders.GetCustomerSummaryAsync(c.Id, cancellationToken);
+        return new CustomerDetailResponse(
+            c.Id, c.Email, c.FirstName, c.LastName, c.Phone, EnumText.ToText(c.Status), c.Tracking,
+            c.Addresses.OrderBy(a => a.Id).Select(ToResponse).ToList(),
+            TagNames(c),
+            c.Notes.OrderByDescending(n => n.CreatedAt).ThenByDescending(n => n.Id).Select(ToResponse).ToList(),
+            c.MarketingConsent, c.MarketingConsentAt,
+            summary.OrdersCount, summary.TotalSpent, summary.LastOrderAt,
+            c.CreatedAt, c.UpdatedAt);
+    }
 
     private static IReadOnlyList<string> TagNames(Customer c) => c.Tags.Select(t => t.Tag.Name).Order().ToList();
 

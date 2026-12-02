@@ -26,7 +26,9 @@ public static class DependencyInjection
         services.AddScoped<ITimelineReader, TimelineReader>();
         services.AddScoped<ITagRepository, TagRepository>();
         services.AddScoped<ITaskRepository, TaskRepository>();
-        services.AddSingleton<ICustomerSpecifications, CustomerSpecifications>();
+        // Scoped y no singleton: la especificación de minSpent usa el DbContext de la petición.
+        services.AddScoped<ICustomerSpecifications, CustomerSpecifications>();
+        services.AddScoped<IOrderRepository, OrderRepository>();
         services.AddSingleton<IApiKeyHasher, Sha256ApiKeyHasher>();
         return services;
     }

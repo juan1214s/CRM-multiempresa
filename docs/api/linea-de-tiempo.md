@@ -65,6 +65,9 @@ Tipos que existen hoy:
 | `customer.deleted` | Borrado lógico | `email` |
 | `task.created` | Nueva tarea sobre el cliente | `taskId`, `title`, `dueAt`, `assignedTo` |
 | `task.completed` | Tarea completada | `taskId`, `title` |
+| `customer.consent_changed` | Cambio del consentimiento de marketing | `from`, `to`, `at` |
+| `order.created` | Orden nueva (no en un reenvío) | `orderId`, `externalId`, `status`, `currency`, `total`, `items` |
+| `order.status_changed` | Cambio de estado de una orden | `orderId`, `externalId`, `from`, `to` |
 
 ### Errores
 
