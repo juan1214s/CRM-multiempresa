@@ -13,15 +13,9 @@ public sealed class Account : AggregateRoot
 
     public static Account Create(string name, string? currency = null)
     {
-        var trimmed = name?.Trim();
-        if (string.IsNullOrEmpty(trimmed))
-            throw new DomainException("El nombre de la cuenta es obligatorio.");
-        if (trimmed.Length > NameMaxLength)
-            throw new DomainException($"El nombre de la cuenta admite como máximo {NameMaxLength} caracteres.");
-
         return new Account
         {
-            Name = trimmed,
+            Name = Text.Required(name, "name", NameMaxLength),
             Currency = NormalizeCurrency(currency),
             CreatedAt = DateTimeOffset.UtcNow
         };

@@ -1,7 +1,9 @@
+using System.Reflection;
 using System.Text;
 using Crm.Application;
 using Crm.Domain;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql;
 
 namespace Crm.Infrastructure;
@@ -15,11 +17,44 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options, ICurren
 
     public DbSet<Account> Accounts => Set<Account>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+    public DbSet<Customer> Customers => Set<Customer>();
+
+    public const string AccountFilter = "Account";
+    public const string SoftDeleteFilter = "SoftDelete";
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CrmDbContext).Assembly);
+        ApplyAccountFilters(modelBuilder);
+        // Filtro con nombre aparte del de cuenta: una tarea administrativa puede ver
+        // los clientes borrados sin saltarse el aislamiento entre empresas.
+        modelBuilder.Entity<Customer>().HasQueryFilter(SoftDeleteFilter, c => c.DeletedAt == null);
+        ApplyLowercaseEnums(modelBuilder);
         ApplySnakeCaseColumnNames(modelBuilder);
+    }
+
+    // Se aplica por convención a todo IAccountScoped y no entidad por entidad:
+    // una entidad nueva queda aislada sin que nadie tenga que acordarse de hacerlo.
+    private void ApplyAccountFilters(ModelBuilder modelBuilder)
+    {
+        var apply = typeof(CrmDbContext).GetMethod(nameof(ApplyAccountFilter), BindingFlags.NonPublic | BindingFlags.Instance)!;
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes()
+                     .Where(t => typeof(IAccountScoped).IsAssignableFrom(t.ClrType)))
+            apply.MakeGenericMethod(entityType.ClrType).Invoke(this, [modelBuilder]);
+    }
+
+    private void ApplyAccountFilter<T>(ModelBuilder modelBuilder) where T : class, IAccountScoped =>
+        modelBuilder.Entity<T>().HasQueryFilter(AccountFilter, e => e.AccountId == CurrentAccountId);
+
+    private static void ApplyLowercaseEnums(ModelBuilder modelBuilder)
+    {
+        foreach (var property in modelBuilder.Model.GetEntityTypes().SelectMany(t => t.GetProperties()))
+        {
+            if (!property.ClrType.IsEnum)
+                continue;
+            var converterType = typeof(LowercaseEnumConverter<>).MakeGenericType(property.ClrType);
+            property.SetValueConverter((ValueConverter)Activator.CreateInstance(converterType)!);
+        }
     }
 
     async Task IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken)

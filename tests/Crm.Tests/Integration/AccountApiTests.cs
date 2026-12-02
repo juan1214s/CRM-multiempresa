@@ -21,7 +21,7 @@ public class AccountApiTests(CrmApiFactory factory)
     [Fact]
     public async Task CreateAccount_WithWrongAdminKey_Returns401()
     {
-        var response = await SendCreateAsync(new CreateAccountRequest("Aurora"), adminKey: "incorrecta");
+        var response = await _client.SendCreateAccountAsync(new CreateAccountRequest("Aurora"), adminKey: "incorrecta");
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -29,7 +29,7 @@ public class AccountApiTests(CrmApiFactory factory)
     [Fact]
     public async Task CreateAccount_WithEmptyName_Returns400WithTitleAndStatus()
     {
-        var response = await SendCreateAsync(new CreateAccountRequest("  "));
+        var response = await _client.SendCreateAccountAsync(new CreateAccountRequest("  "));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemBody>();
@@ -40,7 +40,7 @@ public class AccountApiTests(CrmApiFactory factory)
     [Fact]
     public async Task CreateAccount_ReturnsApiKeyThatOpensApi()
     {
-        var created = await CreateAccountAsync("Tienda Aurora", "cop");
+        var created = await _client.CreateAccountAsync("Tienda Aurora", "cop");
 
         Assert.StartsWith("crm_", created.ApiKey);
         Assert.Equal("COP", created.Currency);
@@ -71,7 +71,7 @@ public class AccountApiTests(CrmApiFactory factory)
     [Fact]
     public async Task Api_WithRevokedKey_Returns401()
     {
-        var created = await CreateAccountAsync("Cuenta revocada");
+        var created = await _client.CreateAccountAsync("Cuenta revocada");
         await ExecuteSqlAsync("UPDATE api_keys SET revoked = true WHERE account_id = @id", created.AccountId);
 
         var response = await GetMeAsync(created.ApiKey);
@@ -82,7 +82,7 @@ public class AccountApiTests(CrmApiFactory factory)
     [Fact]
     public async Task Database_StoresOnlyHashAndPrefixNeverPlainKey()
     {
-        var created = await CreateAccountAsync("Cuenta hash");
+        var created = await _client.CreateAccountAsync("Cuenta hash");
 
         await using var connection = new NpgsqlConnection(factory.ConnectionString);
         await connection.OpenAsync();
@@ -108,20 +108,6 @@ public class AccountApiTests(CrmApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    private async Task<CreateAccountResponse> CreateAccountAsync(string name, string? currency = null)
-    {
-        var response = await SendCreateAsync(new CreateAccountRequest(name, currency));
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<CreateAccountResponse>())!;
-    }
-
-    private Task<HttpResponseMessage> SendCreateAsync(CreateAccountRequest request, string adminKey = CrmApiFactory.AdminKey)
-    {
-        var message = new HttpRequestMessage(HttpMethod.Post, "/admin/accounts") { Content = JsonContent.Create(request) };
-        message.Headers.Add("X-Admin-Key", adminKey);
-        return _client.SendAsync(message);
-    }
-
     private Task<HttpResponseMessage> GetMeAsync(string apiKey)
     {
         var message = new HttpRequestMessage(HttpMethod.Get, "/api/me");
@@ -137,6 +123,4 @@ public class AccountApiTests(CrmApiFactory factory)
         command.Parameters.AddWithValue("id", accountId);
         await command.ExecuteNonQueryAsync();
     }
-
-    private sealed record ProblemBody(string Title, int Status);
 }

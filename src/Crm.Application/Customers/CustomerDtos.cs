@@ -1,0 +1,79 @@
+namespace Crm.Application;
+
+/// <summary>Datos para registrar un cliente.</summary>
+/// <param name="Email">Email del cliente. Obligatorio, máximo 320 caracteres. Se guarda en minúsculas y sin espacios. Único por empresa entre clientes no borrados. Ejemplo: "ana@correo.com".</param>
+/// <param name="FirstName">Nombre. Opcional, máximo 100 caracteres. Ejemplo: "Ana".</param>
+/// <param name="LastName">Apellido. Opcional, máximo 100 caracteres. Ejemplo: "Gómez".</param>
+/// <param name="Phone">Teléfono en texto libre. Opcional, máximo 30 caracteres. Ejemplo: "+57 300 123 4567".</param>
+/// <param name="Tracking">Datos de campaña como pares clave-valor. Opcional, máximo 20 claves de hasta 50 caracteres y valores de hasta 500. Ejemplo: {"utm_source": "instagram"}.</param>
+public sealed record CreateCustomerRequest(
+    string Email,
+    string? FirstName = null,
+    string? LastName = null,
+    string? Phone = null,
+    Dictionary<string, string>? Tracking = null);
+
+/// <summary>Datos del perfil que se pueden cambiar. Un campo vacío o ausente queda en null.</summary>
+/// <param name="FirstName">Nombre. Máximo 100 caracteres. Ejemplo: "Ana".</param>
+/// <param name="LastName">Apellido. Máximo 100 caracteres. Ejemplo: "Gómez".</param>
+/// <param name="Phone">Teléfono. Máximo 30 caracteres. Ejemplo: "+57 300 123 4567".</param>
+public sealed record UpdateCustomerRequest(string? FirstName, string? LastName, string? Phone);
+
+/// <summary>Datos para agregar una dirección.</summary>
+/// <param name="Type">"shipping" (envío) o "billing" (facturación). Obligatorio.</param>
+/// <param name="Line1">Calle y número. Obligatorio, máximo 200 caracteres. Ejemplo: "Calle 10 # 43-12".</param>
+/// <param name="Line2">Complemento. Opcional, máximo 200 caracteres. Ejemplo: "Apto 501".</param>
+/// <param name="City">Ciudad. Obligatoria, máximo 100 caracteres. Ejemplo: "Medellín".</param>
+/// <param name="State">Departamento o estado. Opcional, máximo 100 caracteres. Ejemplo: "Antioquia".</param>
+/// <param name="PostalCode">Código postal. Opcional, máximo 20 caracteres. Ejemplo: "050021".</param>
+/// <param name="Country">País en ISO 3166 de 2 letras. Obligatorio, se pasa a mayúsculas. Ejemplo: "CO".</param>
+/// <param name="IsDefault">Si es la dirección por defecto de su tipo. Marcarla quita la marca a la anterior del mismo tipo.</param>
+public sealed record AddAddressRequest(
+    string Type,
+    string Line1,
+    string? Line2,
+    string City,
+    string? State,
+    string? PostalCode,
+    string Country,
+    bool IsDefault = false);
+
+/// <summary>Dirección de un cliente.</summary>
+/// <param name="Id">Identificador de la dirección.</param>
+/// <param name="Type">"shipping" o "billing".</param>
+/// <param name="Line1">Calle y número.</param>
+/// <param name="Line2">Complemento.</param>
+/// <param name="City">Ciudad.</param>
+/// <param name="State">Departamento o estado.</param>
+/// <param name="PostalCode">Código postal.</param>
+/// <param name="Country">País ISO de 2 letras. Ejemplo: "CO".</param>
+/// <param name="IsDefault">Si es la dirección por defecto de su tipo.</param>
+public sealed record AddressResponse(
+    long Id, string Type, string Line1, string? Line2, string City,
+    string? State, string? PostalCode, string Country, bool IsDefault);
+
+/// <summary>Cliente con todos sus datos.</summary>
+/// <param name="Id">Identificador del cliente. Ejemplo: 42.</param>
+/// <param name="Email">Email normalizado. Ejemplo: "ana@correo.com".</param>
+/// <param name="FirstName">Nombre.</param>
+/// <param name="LastName">Apellido.</param>
+/// <param name="Phone">Teléfono.</param>
+/// <param name="Status">"active" o "blocked".</param>
+/// <param name="Tracking">Datos de campaña. Ejemplo: {"utm_source": "instagram"}.</param>
+/// <param name="Addresses">Direcciones del cliente.</param>
+/// <param name="CreatedAt">Fecha de alta en UTC.</param>
+/// <param name="UpdatedAt">Fecha del último cambio en UTC.</param>
+public sealed record CustomerDetailResponse(
+    long Id, string Email, string? FirstName, string? LastName, string? Phone, string Status,
+    IReadOnlyDictionary<string, string> Tracking, IReadOnlyList<AddressResponse> Addresses,
+    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+
+/// <summary>Cliente en un listado.</summary>
+/// <param name="Id">Identificador del cliente.</param>
+/// <param name="Email">Email normalizado.</param>
+/// <param name="FirstName">Nombre.</param>
+/// <param name="LastName">Apellido.</param>
+/// <param name="Status">"active" o "blocked".</param>
+/// <param name="CreatedAt">Fecha de alta en UTC.</param>
+public sealed record CustomerSummaryResponse(
+    long Id, string Email, string? FirstName, string? LastName, string Status, DateTimeOffset CreatedAt);

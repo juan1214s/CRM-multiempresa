@@ -14,4 +14,5 @@ Se construye un paso a la vez según la sección 6 de la guía; no avanzar hasta
 ## Progreso
 - [x] Paso 0. Base del proyecto
 - [x] Paso 1. Cuentas y API keys (incluye GET /api/me para probar la key)
-- [ ] Paso 2. Clientes y aislamiento por cuenta
+- [x] Paso 2. Clientes y aislamiento por cuenta (incluye GET /api/customers paginado; los filtros llegan en el paso 4)
+- [ ] Paso 3. Línea de tiempo

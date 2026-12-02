@@ -22,6 +22,7 @@ public static class DependencyInjection
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CrmDbContext>());
         services.AddScoped<IAccountRepository, AccountRepository>();
         services.AddScoped<IApiKeyRepository, ApiKeyRepository>();
+        services.AddScoped<ICustomerRepository, CustomerRepository>();
         services.AddSingleton<IApiKeyHasher, Sha256ApiKeyHasher>();
         return services;
     }

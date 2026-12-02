@@ -34,6 +34,7 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok" }))
     .Produces(StatusCodes.Status200OK);
 
 app.MapAccountEndpoints();
+app.MapCustomerEndpoints();
 
 app.Run();
 

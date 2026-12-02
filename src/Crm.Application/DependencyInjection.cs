@@ -8,6 +8,7 @@ public static class DependencyInjection
     {
         services.AddScoped<AccountService>();
         services.AddScoped<ApiKeyAuthenticator>();
+        services.AddScoped<CustomerService>();
         return services;
     }
 }
