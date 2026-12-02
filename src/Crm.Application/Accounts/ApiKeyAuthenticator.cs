@@ -2,8 +2,7 @@ namespace Crm.Application;
 
 public sealed class ApiKeyAuthenticator(IApiKeyRepository apiKeys, IApiKeyHasher hasher, IUnitOfWork unitOfWork)
 {
-    // Devuelve la cuenta dueña de la key, o null si la key no existe o está revocada.
-    // No distingue entre ambos casos para no dar pistas a quien prueba keys.
+    // Una key inexistente y una revocada dan el mismo null: distinguirlas daría pistas a quien prueba keys.
     public async Task<long?> AuthenticateAsync(string? plainKey, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(plainKey))

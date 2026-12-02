@@ -1,0 +1,129 @@
+# Arquitectura
+
+La solución tiene cinco proyectos, y las dependencias solo apuntan hacia el dominio. El negocio no sabe que existe Postgres, ni ASP.NET, ni EF Core.
+
+```mermaid
+flowchart LR
+    Api[Crm.Api<br/>endpoints, middleware,<br/>errores, composición]
+    App[Crm.Application<br/>casos de uso, DTOs,<br/>puertos]
+    Infra[Crm.Infrastructure<br/>EF Core, repositorios,<br/>HMAC, worker]
+    Dom[Crm.Domain<br/>entidades, reglas,<br/>eventos, Specification]
+    Api --> App
+    Api --> Infra
+    Infra --> App
+    App --> Dom
+```
+
+| Proyecto | Contiene | Referencia a |
+|---|---|---|
+| `Crm.Domain` | Entidades con sus reglas, enums, `DomainException`, eventos de dominio, `Specification<T>` | nada |
+| `Crm.Application` | Un servicio por área, DTOs, interfaces de repositorios y servicios externos, `NotFoundException`, `ConflictException`, `WebhookDispatcher` | Domain |
+| `Crm.Infrastructure` | `CrmDbContext`, repositorios, especificaciones que usan EF, hasher de API keys, firma HMAC, sender de relleno, worker | Application |
+| `Crm.Api` | `Program.cs`, middleware de API key, manejador de excepciones, endpoints por área, transformador de OpenAPI | Application, Infrastructure |
+| `Crm.Tests` | Pruebas unitarias e integración | todos |
+
+**La regla central:** Application declara las interfaces (`ICustomerRepository`, `IWebhookSender`…) e Infrastructure las implementa. Por eso el `WebhookDispatcher` se prueba entero con dobles falsos, y por eso las reglas del dominio se prueban sin base de datos.
+
+---
+
+## Flujo de una petición
+
+Por ejemplo, `POST /api/customers/42/tags` con `{"name": "vip"}`:
+
+```mermaid
+sequenceDiagram
+    participant C as Cliente HTTP
+    participant M as ApiKeyMiddleware
+    participant E as Endpoint
+    participant S as CustomerService
+    participant D as Customer (dominio)
+    participant DB as CrmDbContext / Postgres
+
+    C->>M: X-Api-Key: crm_...
+    M->>DB: busca el SHA-256 de la key (sin filtro de cuenta)
+    M->>M: CurrentAccount.Set(accountId)
+    M->>E: sigue
+    E->>S: AddTagAsync(42, "vip")
+    S->>DB: cliente 42 (filtro: account_id = cuenta actual)
+    S->>D: customer.AddTag(tag)
+    D->>D: valida y levanta customer.tag_added
+    S->>DB: IUnitOfWork.SaveChangesAsync()
+    DB-->>C: 200 ["vip"]
+```
+
+1. **`ApiKeyMiddleware`** solo actúa en `/api`. Calcula el SHA-256 de `X-Api-Key`, busca una key activa y guarda su cuenta en `CurrentAccount`, un servicio con vida por petición. Sin key válida responde 401 y la petición no sigue.
+2. **El endpoint** solo traduce HTTP: recibe el DTO, llama al servicio y elige el código de respuesta. No tiene lógica de negocio.
+3. **El servicio** carga el aggregate con el repositorio, llama a sus métodos y guarda con `IUnitOfWork`. Nunca escribe eventos: los levanta el dominio y los recoge el DbContext.
+4. **El dominio** valida. Si una regla no se cumple lanza `DomainException`.
+5. **`ApiExceptionHandler`** convierte las excepciones en respuestas con un solo formato `{ title, status }`: `DomainException` → 400, `NotFoundException` → 404, `ConflictException` → 409, cualquier otra → 500 con mensaje genérico y el detalle en el log.
+
+---
+
+## Aislamiento entre empresas
+
+- Toda entidad que pertenece a una empresa implementa `IAccountScoped`. `CrmDbContext` recorre el modelo y le aplica un filtro global con nombre: `AccountId == CurrentAccountId`. Las tablas sin `account_id` (`customer_tags`, `webhook_deliveries`) se filtran a través de la entidad de la que dependen.
+- `CurrentAccountId` es una propiedad del contexto, no un valor capturado al construir el modelo: EF la evalúa en cada consulta. Si nadie se autenticó vale 0 y no se ve nada.
+- `Customer` tiene además un segundo filtro con nombre, `DeletedAt == null`, para el borrado lógico.
+- Solo dos lugares usan `IgnoreQueryFilters()`, ambos a propósito: la búsqueda de la API key (todavía no hay cuenta) y el despachador de webhooks (es un proceso del sistema).
+- `AccountIsolationTests` comprueba sobre el DbContext que cada tabla con cuenta solo devuelve filas de la cuenta actual, que con cuenta 0 no devuelve nada, y falla si alguien agrega una entidad `IAccountScoped` sin incluirla en la prueba.
+
+---
+
+## Qué pasa al guardar
+
+`CrmDbContext` implementa `IUnitOfWork`. Su `SaveChangesAsync` hace esto:
+
+```mermaid
+flowchart TD
+    A[Recoge los aggregates con eventos pendientes<br/>y les limpia la lista] --> B{¿Hay eventos?}
+    B -- no --> Z[Un guardado normal]
+    B -- sí --> C[Abre una transacción<br/>o reutiliza la que ya hay]
+    C --> D[Primer guardado: el cambio<br/>Las filas nuevas reciben su Id]
+    D --> E[Cada evento se convierte en una fila de events<br/>payload en JSON camelCase]
+    E --> F[Busca suscripciones activas de las cuentas de esos eventos<br/>y crea una entrega pending por cada una que coincida]
+    F --> G[Segundo guardado y commit]
+    G --> H[Todo o nada]
+```
+
+- **Dos guardados** porque el evento `customer.created` necesita el Id del cliente, y ese Id lo genera Postgres al insertar. Por eso `DomainEvent` recibe funciones y no valores: el payload se calcula después del primer guardado.
+- **Una sola transacción:** si el segundo guardado falla, el rollback deshace también el primero. Una prueba fuerza esa falla con un interceptor de EF y comprueba que no queda ni el cliente ni su evento.
+- Una violación de unicidad de Postgres (SQLSTATE 23505) se traduce a `ConflictException` (409).
+
+---
+
+## El esquema vive en SQL
+
+`db/crm.sql` es la fuente de verdad: Docker lo ejecuta al crear la base y las pruebas de integración lo aplican a su propio contenedor. EF Core solo mapea; no hay migraciones. Consecuencias:
+
+- Cada entidad declara `ToTable(...)` y una convención pasa los nombres de propiedad a snake_case (`PostalCode` → `postal_code`).
+- Los enums se guardan como texto en minúsculas con un `ValueConverter`, porque los `CHECK` de la base esperan `'active'` y no `'Active'`.
+- La base valida por su cuenta lo esencial (`CHECK` de totales, índices únicos parciales). Si el código tiene un error, la base lo frena.
+
+---
+
+## Patrones de diseño
+
+| Patrón | Dónde | Para qué |
+|---|---|---|
+| Factory method | `Customer.Create`, `Tag.Create`, `CrmTask.Create`, `Order.Create`, `WebhookSubscription.Create`… | Nunca existe una entidad inválida: el constructor es privado y `Create` valida. |
+| Repository | `ICustomerRepository` y similares en Application; implementaciones en Infrastructure | El negocio pide "el cliente 42", no escribe SQL. |
+| Unit of Work | `IUnitOfWork`, implementado por `CrmDbContext` | Un caso de uso guarda todo junto o nada. |
+| Specification | `Specification<T>` con `ToExpression`, `And` y `All`; especificaciones de texto, estado y etiqueta en Domain; tracking y `minSpent` en Infrastructure | Cada filtro es una clase combinable que EF traduce a SQL. |
+| Domain events (Observer) | `AggregateRoot.Raise`; el DbContext los recoge al guardar | El dominio anuncia qué pasó sin saber quién escucha. |
+| Outbox | `events` y `webhook_deliveries` en la misma transacción que el cambio | Nunca se avisa de algo que no se guardó. |
+| Strategy | `IApiKeyHasher`, `IWebhookSigner` | Cambiar el algoritmo sin tocar a quien lo usa. |
+| Adapter | `IWebhookSender`: `LoggingWebhookSender` hoy, el sender HTTP más adelante | El despachador no sabe cómo se envía. |
+| Dependency Injection | `AddApplication`, `AddInfrastructure` y `Program.cs` como único punto de composición | Las piezas se conectan en un solo lugar. |
+
+---
+
+## Aggregates
+
+| Aggregate | Incluye | Por qué ese límite |
+|---|---|---|
+| `Customer` | `Address`, `CustomerNote`, `CustomerTag` | Reglas que necesitan ver todo junto: una dirección por defecto por tipo, una etiqueta no se repite. |
+| `CrmTask` | — | Se crea, se lista y se completa sin tocar al cliente. |
+| `Order` | `OrderItem` | Los totales dependen de los ítems; un ítem no existe sin su orden. |
+| `Account` | — | Raíz de cada empresa. |
+
+`Tag`, `ApiKey`, `TimelineEvent`, `WebhookSubscription` y `WebhookDelivery` son entidades con su propio ciclo de vida, pero sin eventos de dominio.

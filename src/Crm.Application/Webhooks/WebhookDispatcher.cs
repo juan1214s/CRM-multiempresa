@@ -3,8 +3,8 @@ using Crm.Domain;
 
 namespace Crm.Application;
 
-// Toma las entregas vencidas, arma el cuerpo, lo firma, lo envía y anota el resultado.
-// Solo depende de puertos, así que se prueba entero con repositorio, sender y reloj falsos.
+// Vive en Application y solo depende de puertos: así se prueba entero con repositorio,
+// sender y reloj falsos, sin base de datos ni red.
 public sealed class WebhookDispatcher(
     IWebhookDeliveryRepository deliveries,
     IWebhookSigner signer,

@@ -4,9 +4,9 @@ Guía completa del proyecto (fuente de verdad): https://claude.ai/artifact/N8CYu
 Se construye un paso a la vez según la sección 6 de la guía; no avanzar hasta que `dotnet build` y `dotnet test` pasen.
 
 ## Base de datos de desarrollo
-- Se usa el Postgres 16 local ya existente (contenedor `mi-postgres-local`, puerto 5432), base `crm`.
-- La cadena está en `src/Crm.Api/appsettings.Development.json`.
-- `docker-compose.yml` queda como alternativa para quien clone el repo (puerto 5433).
+- En esta máquina se usa el Postgres 16 ya existente (contenedor `mi-postgres-local`, puerto 5432), base `crm`.
+  La cadena está en `dotnet user-secrets` del proyecto Crm.Api (no en el repositorio).
+- `appsettings.Development.json` apunta al Postgres de `docker-compose.yml` (puerto 5433), para quien clone el repo.
 - Reaplicar el esquema desde cero:
   `docker exec mi-postgres-local psql -U admin -d postgres -c "DROP DATABASE crm" -c "CREATE DATABASE crm"`
   `docker exec -i mi-postgres-local psql -U admin -d crm -v ON_ERROR_STOP=1 < db/crm.sql`
@@ -21,4 +21,4 @@ Se construye un paso a la vez según la sección 6 de la guía; no avanzar hasta
 - [x] Paso 6. Tareas
 - [x] Paso 7. Órdenes y consentimiento
 - [x] Paso 8. Estructura de webhooks
-- [ ] Paso 9. Pruebas finales y documentación
+- [x] Paso 9. Pruebas finales y documentación

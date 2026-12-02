@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
+  <!-- Cada desarrollador puede apuntar a su propia base con dotnet user-secrets,
+       sin tocar appsettings.Development.json ni subir contraseñas al repositorio. -->
+  <PropertyGroup>
+    <UserSecretsId>723b4e2c-28b5-4b19-bbaf-8a16b9cfaab3</UserSecretsId>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Crm.Application\Crm.Application.csproj" />
     <ProjectReference Include="..\Crm.Infrastructure\Crm.Infrastructure.csproj" />
@@ -15,7 +21,7 @@
        de Application, donde viven los DTO. -->
   <Target Name="AddOpenApiDependencies" AfterTargets="ResolveAssemblyReferences">
     <ItemGroup>
-      <AdditionalFiles Include="@(ReferencePath->'%(RootDir)%(Directory)%(Filename).xml')" Condition="'%(ReferencePath.ReferenceSourceTarget)' == 'ProjectReference'" />
+      <AdditionalFiles Include="@(ReferencePath-&gt;'%(RootDir)%(Directory)%(Filename).xml')" Condition="'%(ReferencePath.ReferenceSourceTarget)' == 'ProjectReference'" />
     </ItemGroup>
   </Target>
 

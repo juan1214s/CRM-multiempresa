@@ -1,0 +1,49 @@
+# Roadmap
+
+Lo que falta para pasar de portafolio a producción, en el orden en que lo haría. Cada punto dice por qué va en ese lugar.
+
+## 1. Envío real de webhooks
+
+Hoy el despachador existe y está probado, pero usa `LoggingWebhookSender`, que no envía nada. El siguiente paso es un `HttpWebhookSender` que implemente `IWebhookSender`:
+
+- **Solo HTTPS**, como ya exige la suscripción.
+- **Bloqueo de SSRF:** resolver el DNS y rechazar IPs privadas, de loopback y link-local antes de conectar. Sin esto, cualquier empresa podría usar el CRM para llamar a servicios internos de la red.
+- **No seguir redirecciones:** una redirección podría llevar a una IP interna después de pasar la validación.
+- **Timeout corto** (5 a 10 segundos) y un `HttpClient` de `IHttpClientFactory`.
+- Encender `Webhooks:DispatcherEnabled` y repartir el trabajo entre instancias con `SELECT ... FOR UPDATE SKIP LOCKED`, para que dos procesos no envíen la misma entrega.
+
+**Por qué primero:** es la única pieza construida a medias, y la tienda la necesita para enterarse de cambios.
+
+## 2. Gestión de API keys
+
+Endpoints para crear una segunda key, listarlas por prefijo y revocarlas, con varias keys activas por empresa durante la rotación.
+
+**Por qué:** hoy, si una key se filtra, solo se puede revocar a mano en la base.
+
+## 3. Cambios de esquema versionados
+
+Pasar de un único `db/crm.sql` a scripts numerados (por ejemplo con DbUp o Flyway) aplicados al desplegar, sin perder la idea de que el SQL es la fuente de verdad.
+
+**Por qué:** el primer cambio de esquema con datos reales no se puede hacer recreando la base.
+
+## 4. Usuarios del equipo
+
+Login de las personas de cada empresa, con roles. `author` en las notas y `assignedTo` en las tareas pasarían a ser el usuario autenticado en lugar de texto libre.
+
+## 5. Operación
+
+- **Rate limiting por API key** con el middleware integrado de ASP.NET Core.
+- **Observabilidad:** OpenTelemetry con trazas por petición, y métricas de entregas pendientes y fallidas.
+- **Limpieza del outbox:** archivar o borrar entregas `delivered` viejas para que la tabla no crezca sin fin.
+- **CI:** compilar, probar (Testcontainers funciona en GitHub Actions) y revisar dependencias en cada push.
+
+## 6. Rendimiento, cuando haga falta medirlo
+
+- Columna `total_spent` mantenida al registrar órdenes, si el filtro `minSpent` se vuelve lento con muchos clientes (ver [decisiones](decisiones.md)).
+- Paginación por cursor en la línea de tiempo, si algún cliente acumula miles de eventos.
+- Actualizar `last_used_at` de las API keys como máximo una vez por minuto, para no escribir en cada petición.
+
+## 7. Funcionalidad
+
+- **Segmentos guardados:** guardar una combinación de filtros con nombre ("vip de Instagram con más de 500.000 gastados").
+- **La tienda en línea:** es la fase siguiente del proyecto. El CRM ya expone lo que necesita (clientes y órdenes por API) y no hay que cambiarlo para que exista.
