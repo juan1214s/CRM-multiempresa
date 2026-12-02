@@ -23,9 +23,11 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options, ICurren
     public DbSet<Tag> Tags => Set<Tag>();
     public DbSet<CrmTask> Tasks => Set<CrmTask>();
     public DbSet<Order> Orders => Set<Order>();
+    public DbSet<WebhookSubscription> WebhookSubscriptions => Set<WebhookSubscription>();
+    public DbSet<WebhookDelivery> WebhookDeliveries => Set<WebhookDelivery>();
 
     // Las mismas convenciones que la API (camelCase): el payload se muestra tal cual
-    // en la línea de tiempo y, más adelante, viaja en el cuerpo de los webhooks.
+    // en la línea de tiempo y viaja en el cuerpo de los webhooks.
     private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
 
     public const string AccountFilter = "Account";
@@ -38,6 +40,10 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options, ICurren
         // Filtro con nombre aparte del de cuenta: una tarea administrativa puede ver
         // los clientes borrados sin saltarse el aislamiento entre empresas.
         modelBuilder.Entity<Customer>().HasQueryFilter(SoftDeleteFilter, c => c.DeletedAt == null);
+        // Tablas sin account_id: se aíslan a través de la entidad de la que dependen. Sin esto EF avisa
+        // (con razón) que la entidad padre filtrada podría desaparecer bajo una hija sin filtro.
+        modelBuilder.Entity<WebhookDelivery>().HasQueryFilter(AccountFilter, d => d.Subscription.AccountId == CurrentAccountId);
+        modelBuilder.Entity<CustomerTag>().HasQueryFilter(AccountFilter, ct => ct.Tag.AccountId == CurrentAccountId);
         ApplyLowercaseEnums(modelBuilder);
         ApplySnakeCaseColumnNames(modelBuilder);
     }
@@ -107,18 +113,43 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options, ICurren
         // porque un cliente nuevo no tiene Id hasta que Postgres lo genera.
         await base.SaveChangesAsync(cancellationToken);
 
+        var timelineEvents = new List<TimelineEvent>(raised.Count);
         foreach (var (aggregate, domainEvent) in raised)
         {
             var accountId = aggregate is IAccountScoped scoped ? scoped.AccountId : CurrentAccountId;
             var payload = JsonSerializer.Serialize(domainEvent.Payload, PayloadJsonOptions);
-            Events.Add(TimelineEvent.Create(accountId, domainEvent.CustomerId, domainEvent.Type, payload));
+            var timelineEvent = TimelineEvent.Create(accountId, domainEvent.CustomerId, domainEvent.Type, payload);
+            Events.Add(timelineEvent);
+            timelineEvents.Add(timelineEvent);
         }
 
-        // Segundo guardado: los eventos. Si falla, el rollback deshace también el primero.
+        await EnqueueWebhookDeliveriesAsync(timelineEvents, cancellationToken);
+
+        // Segundo guardado: los eventos y sus entregas. Si falla, el rollback deshace también el primero.
         await base.SaveChangesAsync(cancellationToken);
 
         if (ownTransaction is not null)
             await ownTransaction.CommitAsync(cancellationToken);
+    }
+
+    // Cada evento crea una entrega pendiente por cada suscripción activa de SU cuenta que lo pida.
+    // IgnoreQueryFilters más el WHERE explícito: la cuenta sale de los eventos y no de la petición,
+    // para que nunca se encole un aviso a la suscripción de otra empresa.
+    private async Task EnqueueWebhookDeliveriesAsync(IReadOnlyList<TimelineEvent> timelineEvents, CancellationToken cancellationToken)
+    {
+        var accountIds = timelineEvents.Select(e => e.AccountId).Distinct().ToList();
+        var subscriptions = await WebhookSubscriptions
+            .IgnoreQueryFilters()
+            .Where(s => s.Active && accountIds.Contains(s.AccountId))
+            .ToListAsync(cancellationToken);
+        if (subscriptions.Count == 0)
+            return;
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var timelineEvent in timelineEvents)
+        foreach (var subscription in subscriptions)
+            if (subscription.AccountId == timelineEvent.AccountId && subscription.Matches(timelineEvent.Type))
+                WebhookDeliveries.Add(WebhookDelivery.Create(timelineEvent, subscription, now));
     }
 
     // El esquema vive en db/crm.sql con snake_case y no hay migraciones que lo generen,

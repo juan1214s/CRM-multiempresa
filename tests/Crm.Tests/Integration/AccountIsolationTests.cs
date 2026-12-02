@@ -15,7 +15,8 @@ public class AccountIsolationTests(CrmApiFactory factory) : IAsyncLifetime
     // Toda entidad IAccountScoped debe estar aquí. La última prueba falla si aparece una nueva sin cubrir.
     private static readonly Type[] CoveredEntities =
     [
-        typeof(ApiKey), typeof(Customer), typeof(Tag), typeof(TimelineEvent), typeof(CrmTask), typeof(Order)
+        typeof(ApiKey), typeof(Customer), typeof(Tag), typeof(TimelineEvent), typeof(CrmTask), typeof(Order),
+        typeof(WebhookSubscription)
     ];
 
     private long _accountA;
@@ -62,6 +63,20 @@ public class AccountIsolationTests(CrmApiFactory factory) : IAsyncLifetime
         Assert.Empty(await AccountIdsAsync(anonymous, entityType));
     }
 
+    // webhook_deliveries no tiene account_id: su filtro pasa por la suscripción.
+    [Fact]
+    public async Task WebhookDeliveries_AreIsolatedThroughTheirSubscription()
+    {
+        await using var asA = CreateContext(_accountA);
+        await using var anonymous = CreateContext(0);
+
+        var ownersA = await asA.WebhookDeliveries.Select(d => d.Subscription.AccountId).ToListAsync();
+
+        Assert.NotEmpty(ownersA);
+        Assert.All(ownersA, id => Assert.Equal(_accountA, id));
+        Assert.Empty(await anonymous.WebhookDeliveries.ToListAsync());
+    }
+
     [Fact]
     public void EveryAccountScopedEntity_IsCoveredByTheseTests()
     {
@@ -80,6 +95,10 @@ public class AccountIsolationTests(CrmApiFactory factory) : IAsyncLifetime
     {
         var account = await factory.CreateClient().CreateAccountAsync(name);
         var api = factory.ForAccount(account.ApiKey);
+
+        // Primero la suscripción, para que los eventos siguientes creen entregas.
+        await api.PostAsJsonAsync("/api/webhooks/subscriptions",
+            new CreateSubscriptionRequest("https://tienda.ejemplo.com/hooks", ["*"]));
 
         var customerResponse = await api.PostAsJsonAsync("/api/customers", new CreateCustomerRequest(TestApi.UniqueEmail()));
         var customerId = (await customerResponse.Content.ReadFromJsonAsync<CustomerDetailResponse>())!.Id;

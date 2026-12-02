@@ -7,7 +7,7 @@ namespace Crm.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         // La cadena se lee al resolver el contexto y no al registrarlo: las pruebas de integración
         // cambian la configuración después de que Program.cs ya registró los servicios.
@@ -30,6 +30,19 @@ public static class DependencyInjection
         services.AddScoped<ICustomerSpecifications, CustomerSpecifications>();
         services.AddScoped<IOrderRepository, OrderRepository>();
         services.AddSingleton<IApiKeyHasher, Sha256ApiKeyHasher>();
+
+        services.AddScoped<IWebhookSubscriptionRepository, WebhookSubscriptionRepository>();
+        services.AddScoped<IWebhookDeliveryRepository, WebhookDeliveryRepository>();
+        services.AddSingleton<IWebhookSigner, HmacWebhookSigner>();
+        services.AddSingleton<IWebhookSender, LoggingWebhookSender>();
+
+        var webhookSection = configuration.GetSection(WebhookOptions.SectionName);
+        services.Configure<WebhookOptions>(webhookSection);
+        // El worker ni siquiera se registra si está apagado: no hay un proceso en segundo plano
+        // despertando cada 30 segundos para no hacer nada.
+        if (webhookSection.Get<WebhookOptions>()?.DispatcherEnabled == true)
+            services.AddHostedService<WebhookDispatcherWorker>();
+
         return services;
     }
 }

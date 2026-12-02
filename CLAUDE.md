@@ -20,4 +20,5 @@ Se construye un paso a la vez según la sección 6 de la guía; no avanzar hasta
 - [x] Paso 5. Notas, etiquetas y bloqueo
 - [x] Paso 6. Tareas
 - [x] Paso 7. Órdenes y consentimiento
-- [ ] Paso 8. Estructura de webhooks
+- [x] Paso 8. Estructura de webhooks
+- [ ] Paso 9. Pruebas finales y documentación

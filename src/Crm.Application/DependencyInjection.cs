@@ -13,6 +13,9 @@ public static class DependencyInjection
         services.AddScoped<TagService>();
         services.AddScoped<TaskService>();
         services.AddScoped<OrderService>();
+        services.AddScoped<WebhookService>();
+        services.AddScoped<WebhookDispatcher>();
+        services.AddSingleton(TimeProvider.System);
         return services;
     }
 }

@@ -9,7 +9,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
 builder.Services.AddApplication();
-builder.Services.AddInfrastructure();
+builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<CurrentAccount>();
 builder.Services.AddScoped<ICurrentAccount>(sp => sp.GetRequiredService<CurrentAccount>());
 
@@ -37,6 +37,7 @@ app.MapAccountEndpoints();
 app.MapCustomerEndpoints();
 app.MapTaskEndpoints();
 app.MapOrderEndpoints();
+app.MapWebhookEndpoints();
 
 app.Run();
 
