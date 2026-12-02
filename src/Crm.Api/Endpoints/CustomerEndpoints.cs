@@ -23,12 +23,14 @@ public static class CustomerEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
-        group.MapGet("/", async (int? page, int? pageSize, CustomerService service, CancellationToken ct) =>
-                Results.Ok(await service.ListAsync(page, pageSize, ct)))
+        group.MapGet("/", async ([AsParameters] CustomerSearchRequest search, CustomerService service, CancellationToken ct) =>
+                Results.Ok(await service.ListAsync(search, ct)))
             .WithName("ListCustomers")
-            .WithSummary("Lista paginada de clientes.")
+            .WithSummary("Lista paginada de clientes con filtros.")
             .WithDescription(
                 "Devuelve solo clientes de la empresa de la API key que no estén borrados, del más nuevo al más viejo. " +
+                "Filtros opcionales que se combinan con Y: text (email, nombre o apellido), tag, status (active o blocked) " +
+                "y trackingKey + trackingValue, que van siempre juntos. Enviar solo uno de los dos responde 400. " +
                 "page empieza en 1; pageSize vale 20 por defecto y como máximo 100 (un valor mayor se reduce a 100). No levanta eventos.")
             .Produces<PagedResult<CustomerSummaryResponse>>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -56,7 +58,19 @@ public static class CustomerEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
-        group.MapDelete("/{id:long}", async (long id, CustomerService service, CancellationToken ct) =>
+        group.MapPut("/{id:long}/tracking", async (long id, ReplaceTrackingRequest request, CustomerService service, CancellationToken ct) =>
+                Results.Ok(await service.ReplaceTrackingAsync(id, request, ct)))
+            .WithName("ReplaceCustomerTracking")
+            .WithSummary("Reemplaza el tracking completo del cliente.")
+            .WithDescription(
+                "Las claves que no vengan se borran; un objeto vacío deja el tracking vacío. Máximo 20 claves de hasta 50 caracteres " +
+                "y valores de hasta 500. Levanta customer.tracking_updated solo si el contenido cambió.")
+            .Produces<CustomerDetailResponse>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapDelete("/{id:long}",async (long id, CustomerService service, CancellationToken ct) =>
             {
                 await service.DeleteAsync(id, ct);
                 return Results.NoContent();

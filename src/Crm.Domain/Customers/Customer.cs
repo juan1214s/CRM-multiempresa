@@ -14,6 +14,7 @@ public sealed partial class Customer : AggregateRoot, IAccountScoped
     public const int TrackingValueMaxLength = 500;
 
     private readonly List<Address> _addresses = [];
+    private readonly List<CustomerTag> _tags = [];
 
     private Customer() { }
 
@@ -29,6 +30,7 @@ public sealed partial class Customer : AggregateRoot, IAccountScoped
     public DateTimeOffset UpdatedAt { get; private set; }
 
     public IReadOnlyCollection<Address> Addresses => _addresses;
+    public IReadOnlyCollection<CustomerTag> Tags => _tags;
 
     // Se guarda como texto jsonb y se expone como diccionario: así EF no necesita
     // un tipo especial y el dominio sigue trabajando con claves y valores.
@@ -85,7 +87,9 @@ public sealed partial class Customer : AggregateRoot, IAccountScoped
     public void ReplaceTracking(IReadOnlyDictionary<string, string>? tracking)
     {
         var json = SerializeTracking(tracking);
-        if (json == TrackingJson)
+        // Se compara contra el tracking actual serializado de nuevo y no contra TrackingJson:
+        // Postgres devuelve el jsonb con su propio formato (espacios, orden), y el texto no coincidiría.
+        if (json == SerializeTracking(Tracking))
             return;
 
         TrackingJson = json;

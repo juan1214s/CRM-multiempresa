@@ -16,4 +16,5 @@ Se construye un paso a la vez según la sección 6 de la guía; no avanzar hasta
 - [x] Paso 1. Cuentas y API keys (incluye GET /api/me para probar la key)
 - [x] Paso 2. Clientes y aislamiento por cuenta (incluye GET /api/customers paginado; los filtros llegan en el paso 4)
 - [x] Paso 3. Línea de tiempo
-- [ ] Paso 4. Tracking y búsqueda
+- [x] Paso 4. Tracking y búsqueda (Tag y CustomerTag ya mapeados; sus rutas son del paso 5)
+- [ ] Paso 5. Notas, etiquetas y bloqueo

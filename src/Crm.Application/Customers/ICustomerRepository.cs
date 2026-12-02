@@ -9,5 +9,6 @@ public interface ICustomerRepository
     void Add(Customer customer);
     Task<Customer?> GetByIdAsync(long id, CancellationToken cancellationToken = default);
     Task<bool> EmailExistsAsync(string normalizedEmail, CancellationToken cancellationToken = default);
-    Task<(IReadOnlyList<Customer> Items, int Total)> ListAsync(Paging paging, CancellationToken cancellationToken = default);
+    Task<(IReadOnlyList<Customer> Items, int Total)> ListAsync(
+        Specification<Customer> filter, Paging paging, CancellationToken cancellationToken = default);
 }

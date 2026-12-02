@@ -2,7 +2,11 @@ using Crm.Domain;
 
 namespace Crm.Application;
 
-public sealed class CustomerService(ICustomerRepository customers, IUnitOfWork unitOfWork, ICurrentAccount currentAccount)
+public sealed class CustomerService(
+    ICustomerRepository customers,
+    IUnitOfWork unitOfWork,
+    ICurrentAccount currentAccount,
+    ICustomerSpecifications specifications)
 {
     public async Task<CustomerDetailResponse> CreateAsync(CreateCustomerRequest request, CancellationToken cancellationToken = default)
     {
@@ -22,10 +26,10 @@ public sealed class CustomerService(ICustomerRepository customers, IUnitOfWork u
     public async Task<CustomerDetailResponse> GetAsync(long id, CancellationToken cancellationToken = default) =>
         ToDetail(await LoadAsync(id, cancellationToken));
 
-    public async Task<PagedResult<CustomerSummaryResponse>> ListAsync(int? page, int? pageSize, CancellationToken cancellationToken = default)
+    public async Task<PagedResult<CustomerSummaryResponse>> ListAsync(CustomerSearchRequest search, CancellationToken cancellationToken = default)
     {
-        var paging = Paging.From(page, pageSize);
-        var (items, total) = await customers.ListAsync(paging, cancellationToken);
+        var paging = Paging.From(search.Page, search.PageSize);
+        var (items, total) = await customers.ListAsync(BuildFilter(search), paging, cancellationToken);
         return new PagedResult<CustomerSummaryResponse>(
             items.Select(c => new CustomerSummaryResponse(c.Id, c.Email, c.FirstName, c.LastName, ToText(c.Status), c.CreatedAt)).ToList(),
             paging.Page, paging.PageSize, total);
@@ -37,6 +41,38 @@ public sealed class CustomerService(ICustomerRepository customers, IUnitOfWork u
         customer.UpdateProfile(request.FirstName, request.LastName, request.Phone);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return ToDetail(customer);
+    }
+
+    public async Task<CustomerDetailResponse> ReplaceTrackingAsync(long id, ReplaceTrackingRequest request, CancellationToken cancellationToken = default)
+    {
+        var customer = await LoadAsync(id, cancellationToken);
+        customer.ReplaceTracking(request.Tracking);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return ToDetail(customer);
+    }
+
+    // Cada filtro presente suma una especificación con Y; sin filtros queda All, que no filtra nada.
+    private Specification<Customer> BuildFilter(CustomerSearchRequest search)
+    {
+        var filter = Specification<Customer>.All;
+
+        if (!string.IsNullOrWhiteSpace(search.Text))
+            filter = filter.And(new CustomerTextSpecification(search.Text));
+
+        if (!string.IsNullOrWhiteSpace(search.Tag))
+            filter = filter.And(new CustomerTagSpecification(search.Tag));
+
+        if (!string.IsNullOrWhiteSpace(search.Status))
+            filter = filter.And(new CustomerStatusSpecification(ParseEnum<CustomerStatus>(search.Status, "El estado debe ser active o blocked.")));
+
+        var hasKey = !string.IsNullOrWhiteSpace(search.TrackingKey);
+        var hasValue = search.TrackingValue is not null;
+        if (hasKey != hasValue)
+            throw new DomainException("trackingKey y trackingValue van siempre juntos.");
+        if (hasKey)
+            filter = filter.And(specifications.TrackingEquals(search.TrackingKey!.Trim(), search.TrackingValue!));
+
+        return filter;
     }
 
     public async Task<AddressResponse> AddAddressAsync(long id, AddAddressRequest request, CancellationToken cancellationToken = default)
@@ -63,9 +99,13 @@ public sealed class CustomerService(ICustomerRepository customers, IUnitOfWork u
         ?? throw new NotFoundException($"No existe el cliente {id}.");
 
     private static AddressType ParseAddressType(string? type) =>
-        Enum.TryParse<AddressType>(type?.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed) && !int.TryParse(type, out _)
+        ParseEnum<AddressType>(type, "El tipo de dirección debe ser shipping o billing.");
+
+    // Rechaza números ("0", "1"): Enum.TryParse los aceptaría y "status=1" filtraría por blocked.
+    private static TEnum ParseEnum<TEnum>(string? text, string error) where TEnum : struct, Enum =>
+        !int.TryParse(text, out _) && Enum.TryParse<TEnum>(text?.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
             ? parsed
-            : throw new DomainException("El tipo de dirección debe ser shipping o billing.");
+            : throw new DomainException(error);
 
     private static string ToText<TEnum>(TEnum value) where TEnum : struct, Enum =>
         value.ToString().ToLowerInvariant();

@@ -16,9 +16,10 @@ internal sealed class CustomerRepository(CrmDbContext db) : ICustomerRepository
     public Task<bool> EmailExistsAsync(string normalizedEmail, CancellationToken cancellationToken = default) =>
         db.Customers.AnyAsync(c => c.Email == normalizedEmail, cancellationToken);
 
-    public async Task<(IReadOnlyList<Customer> Items, int Total)> ListAsync(Paging paging, CancellationToken cancellationToken = default)
+    public async Task<(IReadOnlyList<Customer> Items, int Total)> ListAsync(
+        Specification<Customer> filter, Paging paging, CancellationToken cancellationToken = default)
     {
-        var query = db.Customers.AsNoTracking();
+        var query = db.Customers.AsNoTracking().Where(filter.ToExpression());
         var total = await query.CountAsync(cancellationToken);
         // Id como desempate: dos clientes creados en el mismo instante no deben
         // cambiar de página entre una consulta y la siguiente.

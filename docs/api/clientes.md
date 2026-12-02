@@ -75,19 +75,23 @@ curl -i -X POST http://localhost:5207/api/customers \
 ## GET /api/customers
 
 ### Para qué sirve
-Lista los clientes de la empresa, del más nuevo al más viejo.
+Busca clientes de la empresa con filtros opcionales, del más nuevo al más viejo.
 
 ### Autenticación
 `X-Api-Key`.
 
 ### Petición
+Todos los filtros son opcionales y se combinan con Y.
 
 | Parámetro | Tipo | Obligatorio | Límites |
 |---|---|---|---|
+| `text` | string | no | Busca dentro del email, el nombre y el apellido, sin distinguir mayúsculas. |
+| `tag` | string | no | Nombre de etiqueta, sin distinguir mayúsculas. |
+| `status` | string | no | `active` o `blocked`. |
+| `trackingKey` | string | con `trackingValue` | Clave de tracking. |
+| `trackingValue` | string | con `trackingKey` | Valor exacto de esa clave. |
 | `page` | entero | no | Empieza en 1. Por defecto 1. |
 | `pageSize` | entero | no | Por defecto 20. Un valor mayor que 100 se reduce a 100. |
-
-Los filtros de búsqueda (`text`, `tag`, `status` y tracking) llegan en el paso 4.
 
 ### Respuesta de éxito: 200 OK
 
@@ -106,7 +110,7 @@ Los filtros de búsqueda (`text`, `tag`, `status` y tracking) llegan en el paso 
 
 | Código | Cuándo |
 |---|---|
-| 400 | `page` o `pageSize` no son números. |
+| 400 | `status` distinto de `active` o `blocked`; `trackingKey` sin `trackingValue` o al revés; `text` o `tag` fuera de límites; `page` o `pageSize` no son números. |
 | 401 | API key ausente, desconocida o revocada. |
 
 ### Eventos que levanta
@@ -115,10 +119,16 @@ Ninguno.
 ### Ejemplo
 
 ```bash
-curl -s "http://localhost:5207/api/customers?page=1&pageSize=20" -H "X-Api-Key: $API_KEY"
+curl -s "http://localhost:5207/api/customers?tag=vip&trackingKey=utm_source&trackingValue=instagram&page=1&pageSize=20" \
+  -H "X-Api-Key: $API_KEY"
 ```
 
 ### Por qué es así
+- **Cada filtro es una especificación.** `CustomerTextSpecification`, `CustomerStatusSpecification` y `CustomerTagSpecification` viven en el dominio; el servicio arma la consulta sumándolas con `And`, empezando por `All`, que no filtra nada. Agregar un filtro nuevo es escribir una clase, sin tocar el repositorio.
+- **Devuelven una `Expression` y no un `Func`.** EF Core solo traduce a SQL un árbol de expresión. Con un `Func`, la condición se ejecutaría en memoria después de traer todos los clientes de la base.
+- **El filtro por tracking vive en Infrastructure.** Usa `EF.Functions.JsonContains`, que se traduce a `tracking_json @> '{"utm_source":"instagram"}'` y aprovecha el índice GIN `jsonb_path_ops` del esquema. Es una función de Npgsql, así que el dominio no puede conocerla. Application la pide a través del puerto `ICustomerSpecifications` y la combina con las demás sin saber que existe Postgres.
+- **`trackingKey` y `trackingValue` van juntos.** Una clave sin valor podría significar "tiene esa clave con cualquier valor", pero la guía define la búsqueda por pareja exacta. Prefiero rechazarlo con 400 a adivinar.
+- **Rechazo `status=1`.** `Enum.TryParse` acepta números y lo interpretaría como `blocked`. Solo acepto los nombres.
 - **Recorto `pageSize` en vez de rechazarlo.** El límite de 100 protege a la base; pedir 500 no es un error de quien llama, así que le devuelvo 100 y lo indico en `pageSize`.
 - **Ordeno por fecha y luego por Id.** Si dos clientes se crean en el mismo instante, el Id desempata. Así un cliente no salta de una página a otra entre dos consultas.
 - **Devuelvo `total`.** Le permite a una interfaz mostrar "página 2 de 7" sin pedir todo.
@@ -205,6 +215,48 @@ curl -s -X PUT http://localhost:5207/api/customers/1 \
 - **El email no se cambia por aquí.** Es la identidad del cliente y lo que hace única la fila. Cambiarlo merece su propia ruta, con su propia validación de unicidad.
 - **PUT es un reemplazo.** Así la petición dice exactamente cómo debe quedar el perfil, sin ambigüedad sobre si un campo ausente significa "no tocar" o "borrar".
 - **Sin cambios no hay evento.** La línea de tiempo cuenta lo que pasó; un guardado sin cambios no es un hecho y solo añadiría ruido.
+
+---
+
+## PUT /api/customers/{id}/tracking
+
+### Para qué sirve
+Reemplaza el tracking completo del cliente.
+
+### Autenticación
+`X-Api-Key`.
+
+### Petición
+
+| Campo | Tipo | Obligatorio | Límites |
+|---|---|---|---|
+| `tracking` | objeto | sí | Máximo 20 claves de 1 a 50 caracteres; cada valor hasta 500 caracteres. `{}` deja el tracking vacío. |
+
+### Respuesta de éxito: 200 OK
+El cliente con el tracking nuevo, con el formato del detalle.
+
+### Errores
+
+| Código | Cuándo |
+|---|---|
+| 400 | Más de 20 claves, una clave vacía o demasiado larga, un valor demasiado largo, o JSON mal formado. |
+| 401 | API key ausente, desconocida o revocada. |
+| 404 | El cliente no existe, está borrado o pertenece a otra empresa. |
+
+### Eventos que levanta
+`customer.tracking_updated` con el tracking completo, solo si el contenido cambió.
+
+### Ejemplo
+
+```bash
+curl -s -X PUT http://localhost:5207/api/customers/1/tracking \
+  -H "X-Api-Key: $API_KEY" -H "Content-Type: application/json" \
+  -d '{"tracking": {"utm_source": "google", "utm_campaign": "navidad"}}'
+```
+
+### Por qué es así
+- **Reemplazo completo y no mezcla.** Si fuera una mezcla, no habría forma de borrar una clave sin una ruta extra. Con un reemplazo, quien llama envía el estado final y no hay ambigüedad.
+- **Comparo el contenido, no el texto.** Postgres devuelve el jsonb con su propio formato (`{"gclid": "abc"}`, con espacio), así que comparar el texto guardado con el nuevo daba "cambió" aunque fuera idéntico, y registraba un evento falso. Una prueba de integración lo detectó. Ahora serializo ambos con las mismas reglas (claves ordenadas) antes de comparar.
 
 ---
 

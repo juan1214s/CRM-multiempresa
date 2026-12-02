@@ -19,6 +19,27 @@ public sealed record CreateCustomerRequest(
 /// <param name="Phone">Teléfono. Máximo 30 caracteres. Ejemplo: "+57 300 123 4567".</param>
 public sealed record UpdateCustomerRequest(string? FirstName, string? LastName, string? Phone);
 
+/// <summary>Tracking nuevo del cliente; reemplaza el anterior por completo.</summary>
+/// <param name="Tracking">Pares clave-valor. Máximo 20 claves de hasta 50 caracteres y valores de hasta 500. Un objeto vacío borra todo el tracking. Ejemplo: {"utm_source": "google", "utm_campaign": "navidad"}.</param>
+public sealed record ReplaceTrackingRequest(Dictionary<string, string>? Tracking);
+
+/// <summary>Filtros del listado de clientes. Todos son opcionales y se combinan con Y.</summary>
+/// <param name="Text">Busca en email, nombre y apellido, sin distinguir mayúsculas. Ejemplo: "ana".</param>
+/// <param name="Tag">Nombre de una etiqueta que el cliente debe tener. Ejemplo: "vip".</param>
+/// <param name="Status">"active" o "blocked".</param>
+/// <param name="TrackingKey">Clave de tracking. Va siempre junto con trackingValue. Ejemplo: "utm_source".</param>
+/// <param name="TrackingValue">Valor exacto de esa clave. Ejemplo: "instagram".</param>
+/// <param name="Page">Página, empezando en 1. Por defecto 1.</param>
+/// <param name="PageSize">Tamaño de página. Por defecto 20, máximo 100.</param>
+public sealed record CustomerSearchRequest(
+    string? Text = null,
+    string? Tag = null,
+    string? Status = null,
+    string? TrackingKey = null,
+    string? TrackingValue = null,
+    int? Page = null,
+    int? PageSize = null);
+
 /// <summary>Datos para agregar una dirección.</summary>
 /// <param name="Type">"shipping" (envío) o "billing" (facturación). Obligatorio.</param>
 /// <param name="Line1">Calle y número. Obligatorio, máximo 200 caracteres. Ejemplo: "Calle 10 # 43-12".</param>
