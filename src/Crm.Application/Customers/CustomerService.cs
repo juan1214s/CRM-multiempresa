@@ -4,6 +4,7 @@ namespace Crm.Application;
 
 public sealed class CustomerService(
     ICustomerRepository customers,
+    ITagRepository tags,
     IUnitOfWork unitOfWork,
     ICurrentAccount currentAccount,
     ICustomerSpecifications specifications)
@@ -85,6 +86,56 @@ public sealed class CustomerService(
         return ToResponse(address);
     }
 
+    public async Task<NoteResponse> AddNoteAsync(long id, AddNoteRequest request, CancellationToken cancellationToken = default)
+    {
+        var customer = await LoadAsync(id, cancellationToken);
+        var note = customer.AddNote(request.Body, request.Author);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return ToResponse(note);
+    }
+
+    public async Task<IReadOnlyList<string>> AddTagAsync(long id, AddTagRequest request, CancellationToken cancellationToken = default)
+    {
+        var customer = await LoadAsync(id, cancellationToken);
+        var name = Tag.NormalizeName(request.Name);
+
+        // La etiqueta es de la empresa, no del cliente: si no existe se crea aquí
+        // y queda disponible para todos sus clientes.
+        var tag = await tags.GetByNameAsync(name, cancellationToken);
+        if (tag is null)
+        {
+            tag = Tag.Create(currentAccount.AccountId, name);
+            tags.Add(tag);
+        }
+
+        if (customer.AddTag(tag))
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        return TagNames(customer);
+    }
+
+    public async Task RemoveTagAsync(long id, string tagName, CancellationToken cancellationToken = default)
+    {
+        var customer = await LoadAsync(id, cancellationToken);
+        if (customer.RemoveTag(tagName))
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<CustomerDetailResponse> BlockAsync(long id, CancellationToken cancellationToken = default)
+    {
+        var customer = await LoadAsync(id, cancellationToken);
+        customer.Block();
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return ToDetail(customer);
+    }
+
+    public async Task<CustomerDetailResponse> UnblockAsync(long id, CancellationToken cancellationToken = default)
+    {
+        var customer = await LoadAsync(id, cancellationToken);
+        customer.Unblock();
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return ToDetail(customer);
+    }
+
     public async Task DeleteAsync(long id, CancellationToken cancellationToken = default)
     {
         var customer = await LoadAsync(id, cancellationToken);
@@ -112,7 +163,14 @@ public sealed class CustomerService(
 
     private static CustomerDetailResponse ToDetail(Customer c) => new(
         c.Id, c.Email, c.FirstName, c.LastName, c.Phone, ToText(c.Status), c.Tracking,
-        c.Addresses.OrderBy(a => a.Id).Select(ToResponse).ToList(), c.CreatedAt, c.UpdatedAt);
+        c.Addresses.OrderBy(a => a.Id).Select(ToResponse).ToList(),
+        TagNames(c),
+        c.Notes.OrderByDescending(n => n.CreatedAt).ThenByDescending(n => n.Id).Select(ToResponse).ToList(),
+        c.CreatedAt, c.UpdatedAt);
+
+    private static IReadOnlyList<string> TagNames(Customer c) => c.Tags.Select(t => t.Tag.Name).Order().ToList();
+
+    private static NoteResponse ToResponse(CustomerNote n) => new(n.Id, n.Body, n.Author, n.CreatedAt);
 
     private static AddressResponse ToResponse(Address a) => new(
         a.Id, ToText(a.Type), a.Line1, a.Line2, a.City, a.State, a.PostalCode, a.Country, a.IsDefault);

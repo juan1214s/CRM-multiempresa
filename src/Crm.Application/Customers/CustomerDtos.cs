@@ -82,11 +82,14 @@ public sealed record AddressResponse(
 /// <param name="Status">"active" o "blocked".</param>
 /// <param name="Tracking">Datos de campaña. Ejemplo: {"utm_source": "instagram"}.</param>
 /// <param name="Addresses">Direcciones del cliente.</param>
+/// <param name="Tags">Nombres de sus etiquetas, en orden alfabético. Ejemplo: ["mayorista", "vip"].</param>
+/// <param name="Notes">Notas internas, de la más nueva a la más vieja.</param>
 /// <param name="CreatedAt">Fecha de alta en UTC.</param>
 /// <param name="UpdatedAt">Fecha del último cambio en UTC.</param>
 public sealed record CustomerDetailResponse(
     long Id, string Email, string? FirstName, string? LastName, string? Phone, string Status,
     IReadOnlyDictionary<string, string> Tracking, IReadOnlyList<AddressResponse> Addresses,
+    IReadOnlyList<string> Tags, IReadOnlyList<NoteResponse> Notes,
     DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 
 /// <summary>Cliente en un listado.</summary>

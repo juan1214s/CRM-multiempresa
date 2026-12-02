@@ -99,7 +99,78 @@ public static class CustomerEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
-        group.MapGet("/{id:long}/timeline", async (long id, int? page, int? pageSize, TimelineService service, CancellationToken ct) =>
+        group.MapPost("/{id:long}/notes", async (long id, AddNoteRequest request, CustomerService service, CancellationToken ct) =>
+            {
+                var note = await service.AddNoteAsync(id, request, ct);
+                return Results.Created($"/api/customers/{id}", note);
+            })
+            .WithTags("Etiquetas y notas")
+            .WithName("AddCustomerNote")
+            .WithSummary("Agrega una nota interna al cliente.")
+            .WithDescription("body es obligatorio, de 1 a 5000 caracteres; author es opcional, máximo 100. Levanta customer.note_added.")
+            .Produces<NoteResponse>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/{id:long}/tags", async (long id, AddTagRequest request, CustomerService service, CancellationToken ct) =>
+                Results.Ok(await service.AddTagAsync(id, request, ct)))
+            .WithTags("Etiquetas y notas")
+            .WithName("AddCustomerTag")
+            .WithSummary("Pone una etiqueta al cliente.")
+            .WithDescription(
+                "El nombre se guarda en minúsculas; si la etiqueta no existe en la empresa, se crea. Es idempotente: " +
+                "ponerla dos veces responde igual y no registra un segundo evento. Devuelve las etiquetas del cliente. " +
+                "Levanta customer.tag_added solo cuando el cliente no la tenía.")
+            .Produces<IReadOnlyList<string>>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapDelete("/{id:long}/tags/{name}", async (long id, string name, CustomerService service, CancellationToken ct) =>
+            {
+                await service.RemoveTagAsync(id, name, ct);
+                return Results.NoContent();
+            })
+            .WithTags("Etiquetas y notas")
+            .WithName("RemoveCustomerTag")
+            .WithSummary("Quita una etiqueta al cliente.")
+            .WithDescription(
+                "Sin distinguir mayúsculas. Es idempotente: quitar una etiqueta que el cliente no tiene responde 204 igual. " +
+                "La etiqueta sigue existiendo en la empresa. Levanta customer.tag_removed solo si el cliente la tenía.")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/{id:long}/block", async (long id, CustomerService service, CancellationToken ct) =>
+                Results.Ok(await service.BlockAsync(id, ct)))
+            .WithName("BlockCustomer")
+            .WithSummary("Bloquea al cliente.")
+            .WithDescription("Cambia el estado a blocked. Bloquear a un cliente ya bloqueado no hace nada. Levanta customer.blocked solo si cambió.")
+            .Produces<CustomerDetailResponse>()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/{id:long}/unblock", async (long id, CustomerService service, CancellationToken ct) =>
+                Results.Ok(await service.UnblockAsync(id, ct)))
+            .WithName("UnblockCustomer")
+            .WithSummary("Desbloquea al cliente.")
+            .WithDescription("Cambia el estado a active. Desbloquear a un cliente activo no hace nada. Levanta customer.unblocked solo si cambió.")
+            .Produces<CustomerDetailResponse>()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        app.MapGet("/api/tags", async (TagService service, CancellationToken ct) => Results.Ok(await service.ListAsync(ct)))
+            .WithTags("Etiquetas y notas")
+            .WithName("ListTags")
+            .WithSummary("Etiquetas de la empresa.")
+            .WithDescription("Todas las etiquetas creadas en la empresa, en orden alfabético, aunque ya ningún cliente las tenga. No levanta eventos.")
+            .Produces<IReadOnlyList<TagResponse>>()
+            .ProducesProblem(StatusCodes.Status401Unauthorized);
+
+        group.MapGet("/{id:long}/timeline",async (long id, int? page, int? pageSize, TimelineService service, CancellationToken ct) =>
                 Results.Ok(await service.GetForCustomerAsync(id, page, pageSize, ct)))
             .WithName("GetCustomerTimeline")
             .WithSummary("Historial del cliente, lo más nuevo primero.")

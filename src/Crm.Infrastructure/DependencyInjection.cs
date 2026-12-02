@@ -24,6 +24,7 @@ public static class DependencyInjection
         services.AddScoped<IApiKeyRepository, ApiKeyRepository>();
         services.AddScoped<ICustomerRepository, CustomerRepository>();
         services.AddScoped<ITimelineReader, TimelineReader>();
+        services.AddScoped<ITagRepository, TagRepository>();
         services.AddSingleton<ICustomerSpecifications, CustomerSpecifications>();
         services.AddSingleton<IApiKeyHasher, Sha256ApiKeyHasher>();
         return services;

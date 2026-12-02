@@ -15,6 +15,7 @@ public sealed partial class Customer : AggregateRoot, IAccountScoped
 
     private readonly List<Address> _addresses = [];
     private readonly List<CustomerTag> _tags = [];
+    private readonly List<CustomerNote> _notes = [];
 
     private Customer() { }
 
@@ -31,6 +32,7 @@ public sealed partial class Customer : AggregateRoot, IAccountScoped
 
     public IReadOnlyCollection<Address> Addresses => _addresses;
     public IReadOnlyCollection<CustomerTag> Tags => _tags;
+    public IReadOnlyCollection<CustomerNote> Notes => _notes;
 
     // Se guarda como texto jsonb y se expone como diccionario: así EF no necesita
     // un tipo especial y el dominio sigue trabajando con claves y valores.
@@ -113,6 +115,60 @@ public sealed partial class Customer : AggregateRoot, IAccountScoped
             () => new { addressId = address.Id, type = address.Type.ToString().ToLowerInvariant(), address.City, address.Country, address.IsDefault },
             () => Id));
         return address;
+    }
+
+    public CustomerNote AddNote(string body, string? author)
+    {
+        var note = CustomerNote.Create(body, author);
+        _notes.Add(note);
+        Touch();
+        Raise(new DomainEvent("customer.note_added",
+            () => new { noteId = note.Id, note.Body, note.Author },
+            () => Id));
+        return note;
+    }
+
+    // Devuelve false si ya la tenía: poner dos veces la misma etiqueta no es un hecho nuevo,
+    // así que no cambia nada ni registra evento.
+    public bool AddTag(Tag tag)
+    {
+        ArgumentNullException.ThrowIfNull(tag);
+        if (tag.AccountId != AccountId)
+            throw new DomainException("La etiqueta pertenece a otra cuenta.");
+        if (_tags.Any(ct => ct.Tag.Name == tag.Name))
+            return false;
+
+        _tags.Add(CustomerTag.Create(tag));
+        Touch();
+        Raise(new DomainEvent("customer.tag_added", () => new { tag = tag.Name }, () => Id));
+        return true;
+    }
+
+    public bool RemoveTag(string tagName)
+    {
+        var name = Tag.NormalizeName(tagName);
+        var existing = _tags.FirstOrDefault(ct => ct.Tag.Name == name);
+        if (existing is null)
+            return false;
+
+        _tags.Remove(existing);
+        Touch();
+        Raise(new DomainEvent("customer.tag_removed", () => new { tag = name }, () => Id));
+        return true;
+    }
+
+    public void Block() => ChangeStatus(CustomerStatus.Blocked, "customer.blocked");
+
+    public void Unblock() => ChangeStatus(CustomerStatus.Active, "customer.unblocked");
+
+    private void ChangeStatus(CustomerStatus newStatus, string eventType)
+    {
+        if (Status == newStatus)
+            return;
+
+        Status = newStatus;
+        Touch();
+        Raise(new DomainEvent(eventType, () => new { status = newStatus.ToString().ToLowerInvariant() }, () => Id));
     }
 
     public void Delete()

@@ -11,6 +11,10 @@ internal sealed class CustomerRepository(CrmDbContext db) : ICustomerRepository
     public Task<Customer?> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
         db.Customers
             .Include(c => c.Addresses)
+            .Include(c => c.Notes)
+            .Include(c => c.Tags).ThenInclude(ct => ct.Tag)
+            // Varias colecciones en un solo JOIN multiplicarían las filas (direcciones × notas × etiquetas).
+            .AsSplitQuery()
             .FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
 
     public Task<bool> EmailExistsAsync(string normalizedEmail, CancellationToken cancellationToken = default) =>

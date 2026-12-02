@@ -31,5 +31,11 @@ internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
             .HasForeignKey(ct => ct.CustomerId)
             .OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(c => c.Tags).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.HasMany(c => c.Notes)
+            .WithOne()
+            .HasForeignKey(n => n.CustomerId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(c => c.Notes).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

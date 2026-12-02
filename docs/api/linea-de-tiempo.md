@@ -57,6 +57,11 @@ Tipos que existen hoy:
 | `customer.updated` | Cambio de nombre, apellido o teléfono | `before` y `after` con los tres campos |
 | `customer.tracking_updated` | Cambio del tracking | `tracking` completo |
 | `customer.address_added` | Nueva dirección | `addressId`, `type`, `city`, `country`, `isDefault` |
+| `customer.note_added` | Nueva nota | `noteId`, `body`, `author` |
+| `customer.tag_added` | Etiqueta puesta (solo si no la tenía) | `tag` |
+| `customer.tag_removed` | Etiqueta quitada (solo si la tenía) | `tag` |
+| `customer.blocked` | Bloqueo (solo si estaba activo) | `status` |
+| `customer.unblocked` | Desbloqueo (solo si estaba bloqueado) | `status` |
 | `customer.deleted` | Borrado lógico | `email` |
 
 ### Errores

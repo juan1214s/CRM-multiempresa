@@ -10,6 +10,7 @@ public static class DependencyInjection
         services.AddScoped<ApiKeyAuthenticator>();
         services.AddScoped<CustomerService>();
         services.AddScoped<TimelineService>();
+        services.AddScoped<TagService>();
         return services;
     }
 }

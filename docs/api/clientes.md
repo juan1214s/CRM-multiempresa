@@ -39,6 +39,8 @@ Encabezado `Location: /api/customers/1`.
   "status": "active",
   "tracking": { "utm_source": "instagram" },
   "addresses": [],
+  "tags": [],
+  "notes": [],
   "createdAt": "2026-12-02T00:44:50.502467+00:00",
   "updatedAt": "2026-12-02T00:44:50.502467+00:00"
 }
@@ -138,7 +140,7 @@ curl -s "http://localhost:5207/api/customers?tag=vip&trackingKey=utm_source&trac
 ## GET /api/customers/{id}
 
 ### Para qué sirve
-Devuelve el detalle de un cliente con su tracking y sus direcciones.
+Devuelve el detalle de un cliente con su tracking, direcciones, etiquetas y notas.
 
 ### Autenticación
 `X-Api-Key`.
@@ -147,7 +149,7 @@ Devuelve el detalle de un cliente con su tracking y sus direcciones.
 `id` en la URL. No tiene cuerpo.
 
 ### Respuesta de éxito: 200 OK
-Mismo formato que la respuesta de `POST /api/customers`, con las direcciones en `addresses`.
+Mismo formato que la respuesta de `POST /api/customers`: direcciones en `addresses`, nombres de etiquetas en `tags` (orden alfabético) y notas en `notes` (de la más nueva a la más vieja).
 
 ### Errores
 
@@ -257,6 +259,44 @@ curl -s -X PUT http://localhost:5207/api/customers/1/tracking \
 ### Por qué es así
 - **Reemplazo completo y no mezcla.** Si fuera una mezcla, no habría forma de borrar una clave sin una ruta extra. Con un reemplazo, quien llama envía el estado final y no hay ambigüedad.
 - **Comparo el contenido, no el texto.** Postgres devuelve el jsonb con su propio formato (`{"gclid": "abc"}`, con espacio), así que comparar el texto guardado con el nuevo daba "cambió" aunque fuera idéntico, y registraba un evento falso. Una prueba de integración lo detectó. Ahora serializo ambos con las mismas reglas (claves ordenadas) antes de comparar.
+
+---
+
+## POST /api/customers/{id}/block y POST /api/customers/{id}/unblock
+
+### Para qué sirve
+Bloquea a un cliente (estado `blocked`) o lo vuelve a activar (estado `active`).
+
+### Autenticación
+`X-Api-Key`.
+
+### Petición
+`id` en la URL. No tiene cuerpo.
+
+### Respuesta de éxito: 200 OK
+El cliente con su estado nuevo, con el formato del detalle.
+
+### Errores
+
+| Código | Cuándo |
+|---|---|
+| 401 | API key ausente, desconocida o revocada. |
+| 404 | El cliente no existe, está borrado o pertenece a otra empresa. |
+
+### Eventos que levanta
+`customer.blocked` o `customer.unblocked` con el estado nuevo, solo si el estado cambió.
+
+### Ejemplo
+
+```bash
+curl -s -X POST http://localhost:5207/api/customers/1/block -H "X-Api-Key: $API_KEY"
+curl -s -X POST http://localhost:5207/api/customers/1/unblock -H "X-Api-Key: $API_KEY"
+```
+
+### Por qué es así
+- **Dos rutas de acción y no un `PUT` del estado.** Bloquear es una decisión de negocio con nombre propio, y así se lee en la API, en Swagger y en la línea de tiempo. Un `PUT { "status": "blocked" }` mezclaría el cambio de estado con la edición del perfil.
+- **Repetir no hace nada.** Bloquear a un cliente ya bloqueado responde 200 con el mismo estado y no registra otro evento: el historial cuenta hechos, no clics.
+- **Bloquear no borra.** El cliente sigue visible y con su historial. El bloqueo es una marca que las demás partes (por ejemplo, la tienda) pueden consultar para decidir.
 
 ---
 
