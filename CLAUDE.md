@@ -13,4 +13,5 @@ Se construye un paso a la vez según la sección 6 de la guía; no avanzar hasta
 
 ## Progreso
 - [x] Paso 0. Base del proyecto
-- [ ] Paso 1. Cuentas y API keys
+- [x] Paso 1. Cuentas y API keys (incluye GET /api/me para probar la key)
+- [ ] Paso 2. Clientes y aislamiento por cuenta

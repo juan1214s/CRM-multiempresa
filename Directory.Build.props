@@ -6,5 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- Los /// de los DTO son la documentación de cada campo en Swagger. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Solo los DTO públicos se documentan: el resto del código no necesita /// en cada miembro. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 </Project>

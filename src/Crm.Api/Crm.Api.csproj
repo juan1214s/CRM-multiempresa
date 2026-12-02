@@ -11,4 +11,12 @@
   </ItemGroup>
 
 
+  <!-- El generador de OpenAPI solo lee los /// del propio proyecto. Esto le pasa los .xml
+       de Application, donde viven los DTO. -->
+  <Target Name="AddOpenApiDependencies" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <AdditionalFiles Include="@(ReferencePath->'%(RootDir)%(Directory)%(Filename).xml')" Condition="'%(ReferencePath.ReferenceSourceTarget)' == 'ProjectReference'" />
+    </ItemGroup>
+  </Target>
+
 </Project>
