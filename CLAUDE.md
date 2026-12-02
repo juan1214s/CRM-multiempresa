@@ -1,0 +1,16 @@
+# CRM multiempresa
+
+Guía completa del proyecto (fuente de verdad): https://claude.ai/artifact/N8CYuHPixrbFVpgiyfZfDp
+Se construye un paso a la vez según la sección 6 de la guía; no avanzar hasta que `dotnet build` y `dotnet test` pasen.
+
+## Base de datos de desarrollo
+- Se usa el Postgres 16 local ya existente (contenedor `mi-postgres-local`, puerto 5432), base `crm`.
+- La cadena está en `src/Crm.Api/appsettings.Development.json`.
+- `docker-compose.yml` queda como alternativa para quien clone el repo (puerto 5433).
+- Reaplicar el esquema desde cero:
+  `docker exec mi-postgres-local psql -U admin -d postgres -c "DROP DATABASE crm" -c "CREATE DATABASE crm"`
+  `docker exec -i mi-postgres-local psql -U admin -d crm -v ON_ERROR_STOP=1 < db/crm.sql`
+
+## Progreso
+- [x] Paso 0. Base del proyecto
+- [ ] Paso 1. Cuentas y API keys

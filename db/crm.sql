@@ -1,0 +1,182 @@
+-- =====================================================================
+-- CRM (PostgreSQL 16). Fuente de verdad del esquema: este archivo.
+-- Docker lo ejecuta al crear la base (docker-entrypoint-initdb.d) y los
+-- tests de integracion lo aplican a su propio contenedor.
+-- =====================================================================
+
+-- ---------- MULTI-EMPRESA ----------
+
+CREATE TABLE accounts (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  name        varchar(200) NOT NULL,
+  currency    varchar(3)   NOT NULL DEFAULT 'USD',   -- una moneda por empresa: las ordenes deben usarla
+  created_at  timestamptz  NOT NULL DEFAULT now()
+);
+
+CREATE TABLE api_keys (
+  id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  account_id   bigint      NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+  key_hash     varchar(64) NOT NULL UNIQUE,   -- SHA-256 hex (la key en claro nunca se guarda)
+  prefix       varchar(16) NOT NULL,          -- para reconocer la key en un listado
+  revoked      boolean     NOT NULL DEFAULT false,
+  last_used_at timestamptz,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_api_keys_account ON api_keys(account_id);
+
+-- ---------- CLIENTES ----------
+
+CREATE TABLE customers (
+  id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  account_id    bigint       NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+  email         varchar(320) NOT NULL,
+  first_name    varchar(100),
+  last_name     varchar(100),
+  phone         varchar(30),
+  status        varchar(20)  NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'blocked')),
+  tracking_json jsonb        NOT NULL DEFAULT '{}'::jsonb,   -- tracking1..tracking20 (maximo 20 claves)
+  deleted_at    timestamptz,                                  -- borrado logico
+  created_at    timestamptz  NOT NULL DEFAULT now(),
+  marketing_consent    boolean     NOT NULL DEFAULT false,   -- acepta recibir marketing
+  marketing_consent_at timestamptz,                         -- cuando cambio por ultima vez
+  updated_at    timestamptz  NOT NULL DEFAULT now()
+);
+-- Un email por cuenta, pero solo entre clientes NO borrados (permite volver a registrarlo)
+CREATE UNIQUE INDEX ux_customers_account_email ON customers(account_id, email) WHERE deleted_at IS NULL;
+CREATE INDEX ix_customers_account_created ON customers(account_id, created_at DESC);
+CREATE INDEX ix_customers_tracking ON customers USING gin (tracking_json jsonb_path_ops);
+
+CREATE TABLE addresses (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  customer_id bigint       NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  type        varchar(10)  NOT NULL CHECK (type IN ('shipping', 'billing')),
+  line1       varchar(200) NOT NULL,
+  line2       varchar(200),
+  city        varchar(100) NOT NULL,
+  state       varchar(100),
+  postal_code varchar(20),
+  country     varchar(2)   NOT NULL,
+  is_default  boolean      NOT NULL DEFAULT false,
+  created_at  timestamptz  NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_addresses_customer ON addresses(customer_id);
+
+-- ---------- SEGUIMIENTO ----------
+
+CREATE TABLE customer_notes (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  customer_id bigint       NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  body        text         NOT NULL,
+  author      varchar(100),
+  created_at  timestamptz  NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_customer_notes_customer ON customer_notes(customer_id, created_at DESC);
+
+CREATE TABLE tags (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  account_id  bigint      NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+  name        varchar(60) NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (account_id, name)
+);
+
+CREATE TABLE customer_tags (
+  customer_id bigint      NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  tag_id      bigint      NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (customer_id, tag_id)
+);
+CREATE INDEX ix_customer_tags_tag ON customer_tags(tag_id);
+
+CREATE TABLE tasks (
+  id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  account_id   bigint       NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+  customer_id  bigint       NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  title        varchar(300) NOT NULL,
+  due_at       timestamptz,
+  status       varchar(10)  NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done')),
+  assigned_to  varchar(100),
+  created_at   timestamptz  NOT NULL DEFAULT now(),
+  completed_at timestamptz
+);
+CREATE INDEX ix_tasks_account_status ON tasks(account_id, status, due_at);
+CREATE INDEX ix_tasks_customer ON tasks(customer_id);
+
+-- ---------- COMPRAS (registros que llegan desde la tienda por API) ----------
+
+CREATE TABLE orders (
+  id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  account_id        bigint        NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+  customer_id       bigint        NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
+  external_id       varchar(100)  NOT NULL,                  -- id de la orden en la tienda
+  status            varchar(20)   NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'paid', 'shipped', 'delivered', 'cancelled', 'refunded')),
+  currency          varchar(3)    NOT NULL,
+  subtotal          numeric(12,2) NOT NULL CHECK (subtotal >= 0),
+  tax               numeric(12,2) NOT NULL DEFAULT 0 CHECK (tax >= 0),
+  shipping_cost     numeric(12,2) NOT NULL DEFAULT 0 CHECK (shipping_cost >= 0),
+  discount_total    numeric(12,2) NOT NULL DEFAULT 0 CHECK (discount_total >= 0),
+  total             numeric(12,2) NOT NULL CHECK (total >= 0),
+  payment_reference varchar(100),                            -- id del pago en la pasarela (nunca datos de tarjeta)
+  placed_at         timestamptz   NOT NULL,                  -- cuando se hizo la compra en la tienda
+  created_at        timestamptz   NOT NULL DEFAULT now(),
+  updated_at        timestamptz   NOT NULL DEFAULT now(),
+  UNIQUE (account_id, external_id),                          -- la misma orden no se registra dos veces
+  CHECK (total = subtotal + tax + shipping_cost - discount_total)
+);
+CREATE INDEX ix_orders_customer ON orders(customer_id, placed_at DESC);
+CREATE INDEX ix_orders_account_placed ON orders(account_id, placed_at DESC);
+
+CREATE TABLE order_items (
+  id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  order_id      bigint        NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  sku           varchar(64)   NOT NULL,
+  product_name  varchar(250)  NOT NULL,                      -- foto del nombre al momento de comprar
+  unit_price    numeric(12,2) NOT NULL CHECK (unit_price >= 0),
+  quantity      integer       NOT NULL CHECK (quantity > 0),
+  line_total    numeric(12,2) NOT NULL CHECK (line_total >= 0),
+  CHECK (line_total = unit_price * quantity)
+);
+CREATE INDEX ix_order_items_order ON order_items(order_id);
+
+-- ---------- LINEA DE TIEMPO (y bandeja de salida de webhooks) ----------
+
+CREATE TABLE events (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  account_id  bigint      NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+  customer_id bigint      REFERENCES customers(id) ON DELETE SET NULL,
+  type        varchar(60) NOT NULL,        -- customer.created, customer.note_added, ...
+  payload     jsonb       NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_events_customer ON events(customer_id, created_at DESC);
+CREATE INDEX ix_events_account_created ON events(account_id, created_at DESC);
+
+-- ---------- WEBHOOKS (estructura lista, envio apagado) ----------
+
+CREATE TABLE webhook_subscriptions (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  account_id  bigint        NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  url         varchar(2000) NOT NULL,
+  event_types text[]        NOT NULL,      -- ej: {customer.created,tag.added} o {*}
+  secret      varchar(100)  NOT NULL,      -- firma HMAC (hay que poder leerlo para firmar)
+  active      boolean       NOT NULL DEFAULT true,
+  created_at  timestamptz   NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_webhook_subs_account ON webhook_subscriptions(account_id) WHERE active;
+
+CREATE TABLE webhook_deliveries (
+  id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  event_id        bigint       NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  subscription_id bigint       NOT NULL REFERENCES webhook_subscriptions(id) ON DELETE CASCADE,
+  status          varchar(20)  NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'failed')),
+  attempt         integer      NOT NULL DEFAULT 0,
+  response_code   integer,
+  response_body   varchar(500),
+  attempted_at    timestamptz,
+  next_retry_at   timestamptz,
+  created_at      timestamptz  NOT NULL DEFAULT now(),
+  UNIQUE (event_id, subscription_id)       -- un evento no se encola dos veces para la misma suscripcion
+);
+CREATE INDEX ix_deliveries_due ON webhook_deliveries(next_retry_at) WHERE status = 'pending';
+CREATE INDEX ix_deliveries_subscription ON webhook_deliveries(subscription_id);
