@@ -32,7 +32,7 @@ public sealed class CustomerService(
         var paging = Paging.From(search.Page, search.PageSize);
         var (items, total) = await customers.ListAsync(BuildFilter(search), paging, cancellationToken);
         return new PagedResult<CustomerSummaryResponse>(
-            items.Select(c => new CustomerSummaryResponse(c.Id, c.Email, c.FirstName, c.LastName, ToText(c.Status), c.CreatedAt)).ToList(),
+            items.Select(c => new CustomerSummaryResponse(c.Id, c.Email, c.FirstName, c.LastName, EnumText.ToText(c.Status), c.CreatedAt)).ToList(),
             paging.Page, paging.PageSize, total);
     }
 
@@ -64,7 +64,7 @@ public sealed class CustomerService(
             filter = filter.And(new CustomerTagSpecification(search.Tag));
 
         if (!string.IsNullOrWhiteSpace(search.Status))
-            filter = filter.And(new CustomerStatusSpecification(ParseEnum<CustomerStatus>(search.Status, "El estado debe ser active o blocked.")));
+            filter = filter.And(new CustomerStatusSpecification(EnumText.Parse<CustomerStatus>(search.Status, "El estado debe ser active o blocked.")));
 
         var hasKey = !string.IsNullOrWhiteSpace(search.TrackingKey);
         var hasValue = search.TrackingValue is not null;
@@ -150,19 +150,12 @@ public sealed class CustomerService(
         ?? throw new NotFoundException($"No existe el cliente {id}.");
 
     private static AddressType ParseAddressType(string? type) =>
-        ParseEnum<AddressType>(type, "El tipo de dirección debe ser shipping o billing.");
+        EnumText.Parse<AddressType>(type, "El tipo de dirección debe ser shipping o billing.");
 
-    // Rechaza números ("0", "1"): Enum.TryParse los aceptaría y "status=1" filtraría por blocked.
-    private static TEnum ParseEnum<TEnum>(string? text, string error) where TEnum : struct, Enum =>
-        !int.TryParse(text, out _) && Enum.TryParse<TEnum>(text?.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
-            ? parsed
-            : throw new DomainException(error);
 
-    private static string ToText<TEnum>(TEnum value) where TEnum : struct, Enum =>
-        value.ToString().ToLowerInvariant();
 
     private static CustomerDetailResponse ToDetail(Customer c) => new(
-        c.Id, c.Email, c.FirstName, c.LastName, c.Phone, ToText(c.Status), c.Tracking,
+        c.Id, c.Email, c.FirstName, c.LastName, c.Phone, EnumText.ToText(c.Status), c.Tracking,
         c.Addresses.OrderBy(a => a.Id).Select(ToResponse).ToList(),
         TagNames(c),
         c.Notes.OrderByDescending(n => n.CreatedAt).ThenByDescending(n => n.Id).Select(ToResponse).ToList(),
@@ -173,5 +166,5 @@ public sealed class CustomerService(
     private static NoteResponse ToResponse(CustomerNote n) => new(n.Id, n.Body, n.Author, n.CreatedAt);
 
     private static AddressResponse ToResponse(Address a) => new(
-        a.Id, ToText(a.Type), a.Line1, a.Line2, a.City, a.State, a.PostalCode, a.Country, a.IsDefault);
+        a.Id, EnumText.ToText(a.Type), a.Line1, a.Line2, a.City, a.State, a.PostalCode, a.Country, a.IsDefault);
 }

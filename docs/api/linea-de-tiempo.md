@@ -63,6 +63,8 @@ Tipos que existen hoy:
 | `customer.blocked` | Bloqueo (solo si estaba activo) | `status` |
 | `customer.unblocked` | Desbloqueo (solo si estaba bloqueado) | `status` |
 | `customer.deleted` | Borrado lógico | `email` |
+| `task.created` | Nueva tarea sobre el cliente | `taskId`, `title`, `dueAt`, `assignedTo` |
+| `task.completed` | Tarea completada | `taskId`, `title` |
 
 ### Errores
 

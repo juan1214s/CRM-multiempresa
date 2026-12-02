@@ -21,6 +21,7 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options, ICurren
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<TimelineEvent> Events => Set<TimelineEvent>();
     public DbSet<Tag> Tags => Set<Tag>();
+    public DbSet<CrmTask> Tasks => Set<CrmTask>();
 
     // Las mismas convenciones que la API (camelCase): el payload se muestra tal cual
     // en la línea de tiempo y, más adelante, viaja en el cuerpo de los webhooks.

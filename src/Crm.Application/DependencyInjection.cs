@@ -11,6 +11,7 @@ public static class DependencyInjection
         services.AddScoped<CustomerService>();
         services.AddScoped<TimelineService>();
         services.AddScoped<TagService>();
+        services.AddScoped<TaskService>();
         return services;
     }
 }
