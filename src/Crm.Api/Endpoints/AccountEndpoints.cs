@@ -14,14 +14,16 @@ public static class AccountEndpoints
         app.MapPost("/admin/accounts", CreateAccountAsync)
             .WithTags("Cuentas")
             .WithName("CreateAccount")
-            .WithSummary("Da de alta una empresa y genera su API key.")
+            .WithSummary("Da de alta una empresa, su API key y la invitación de su primer administrador.")
             .WithDescription(
-                "Requiere el encabezado X-Admin-Key. Crea la empresa y su primera API key en un solo guardado. " +
-                "La key en claro solo aparece en esta respuesta: en la base queda su hash SHA-256 y un prefijo de 12 caracteres. " +
-                "Responde 503 si el servidor no tiene configurada una clave de administración. No levanta eventos.")
+                "Requiere el encabezado X-Admin-Key. Crea la empresa, su primera API key y su primer usuario (administrador) en un solo guardado. " +
+                "La key y el token de invitación en claro solo aparecen en esta respuesta: en la base quedan sus hashes SHA-256. " +
+                "El token se entrega a la persona de ownerEmail para que fije su contraseña en POST /auth/accept-invitation. " +
+                "Responde 409 si ya existe un usuario con ese email y 503 si el servidor no tiene configurada una clave de administración. No levanta eventos.")
             .Produces<CreateAccountResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         app.MapGet("/api/me", GetCurrentAccountAsync)

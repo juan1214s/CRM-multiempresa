@@ -16,7 +16,7 @@ public class AccountIsolationTests(CrmApiFactory factory) : IAsyncLifetime
     private static readonly Type[] CoveredEntities =
     [
         typeof(ApiKey), typeof(Customer), typeof(Tag), typeof(TimelineEvent), typeof(CrmTask), typeof(Order),
-        typeof(WebhookSubscription)
+        typeof(WebhookSubscription), typeof(User)
     ];
 
     private long _accountA;

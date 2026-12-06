@@ -18,6 +18,7 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options, ICurren
 
     public DbSet<Account> Accounts => Set<Account>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+    public DbSet<User> Users => Set<User>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<TimelineEvent> Events => Set<TimelineEvent>();
     public DbSet<Tag> Tags => Set<Tag>();

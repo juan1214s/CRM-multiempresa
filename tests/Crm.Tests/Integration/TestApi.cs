@@ -8,7 +8,7 @@ internal static class TestApi
 {
     public static async Task<CreateAccountResponse> CreateAccountAsync(this HttpClient client, string name, string? currency = null)
     {
-        var response = await client.SendCreateAccountAsync(new CreateAccountRequest(name, currency));
+        var response = await client.SendCreateAccountAsync(new CreateAccountRequest(name, currency, UniqueEmail("admin")));
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<CreateAccountResponse>())!;
     }
