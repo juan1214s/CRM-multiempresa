@@ -30,6 +30,27 @@ public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewP
 /// <param name="Role">admin o member. Ejemplo: "admin".</param>
 public sealed record CurrentUserResponse(long Id, string Email, string Role);
 
+/// <summary>Persona a la que se le da acceso a la empresa.</summary>
+/// <param name="Email">Email de la persona. Obligatorio y único en todo el sistema. Ejemplo: "ana@tienda.com".</param>
+/// <param name="Role">admin o member. Opcional, member por defecto. Ejemplo: "member".</param>
+public sealed record InviteUserRequest(string? Email, string? Role = null);
+
+/// <summary>Cambios sobre un usuario. Los campos que no se envían no cambian.</summary>
+/// <param name="Role">admin o member. Ejemplo: "admin".</param>
+/// <param name="Active">false le quita el acceso al instante; true se lo devuelve. Ejemplo: false.</param>
+public sealed record UpdateUserRequest(string? Role = null, bool? Active = null);
+
+/// <summary>Usuario de la empresa.</summary>
+/// <param name="Id">Identificador del usuario. Ejemplo: 3.</param>
+/// <param name="Email">Email del usuario. Ejemplo: "ana@tienda.com".</param>
+/// <param name="Role">admin o member.</param>
+/// <param name="Active">Si puede entrar.</param>
+/// <param name="InvitationPending">true mientras no haya aceptado su invitación y fijado contraseña.</param>
+/// <param name="LastLoginAt">Último inicio de sesión. Null si nunca entró.</param>
+/// <param name="CreatedAt">Fecha en que se le invitó.</param>
+public sealed record UserResponse(
+    long Id, string Email, string Role, bool Active, bool InvitationPending, DateTimeOffset? LastLoginAt, DateTimeOffset CreatedAt);
+
 // Lo que el middleware necesita para dar por buena una petición con cookie de sesión.
 public sealed record UserSession(long UserId, long AccountId, UserRole Role, int SessionVersion);
 
