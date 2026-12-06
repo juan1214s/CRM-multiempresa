@@ -17,9 +17,9 @@ flowchart LR
 | Proyecto | Contiene | Referencia a |
 |---|---|---|
 | `Crm.Domain` | Entidades con sus reglas, enums, `DomainException`, eventos de dominio, `Specification<T>` | nada |
-| `Crm.Application` | Un servicio por área, DTOs, interfaces de repositorios y servicios externos, `NotFoundException`, `ConflictException`, `WebhookDispatcher` | Domain |
-| `Crm.Infrastructure` | `CrmDbContext`, repositorios, especificaciones que usan EF, hasher de API keys, firma HMAC, sender de relleno, worker | Application |
-| `Crm.Api` | `Program.cs`, middleware de API key, manejador de excepciones, endpoints por área, transformador de OpenAPI | Application, Infrastructure |
+| `Crm.Application` | Un servicio por área (incluidos `AuthService`, `UserService` y `ApiKeyService`), DTOs, interfaces de repositorios y servicios externos, `NotFoundException`, `ConflictException`, `WebhookDispatcher` | Domain |
+| `Crm.Infrastructure` | `CrmDbContext`, repositorios, especificaciones que usan EF, hasher de API keys, hasher de contraseñas, claves de Data Protection, firma HMAC, sender de relleno, worker | Application |
+| `Crm.Api` | `Program.cs`, middleware de autenticación (API key o sesión), cookie de sesión, filtros de permisos, manejador de excepciones, endpoints por área, transformador de OpenAPI | Application, Infrastructure |
 | `Crm.Tests` | Pruebas unitarias e integración | todos |
 
 **La regla central:** Application declara las interfaces (`ICustomerRepository`, `IWebhookSender`…) e Infrastructure las implementa. Por eso el `WebhookDispatcher` se prueba entero con dobles falsos, y por eso las reglas del dominio se prueban sin base de datos.
@@ -51,11 +51,29 @@ sequenceDiagram
     DB-->>C: 200 ["vip"]
 ```
 
-1. **`ApiKeyMiddleware`** solo actúa en `/api`. Calcula el SHA-256 de `X-Api-Key`, busca una key activa y guarda su cuenta en `CurrentAccount`, un servicio con vida por petición. Sin key válida responde 401 y la petición no sigue.
+1. **`ApiKeyMiddleware`** solo actúa en `/api`. Calcula el SHA-256 de `X-Api-Key`, busca una key activa y guarda su cuenta en `CurrentAccount`, un servicio con vida por petición. Sin key válida responde 401 y la petición no sigue. Si no llega key, usa la cookie de sesión (ver [Autenticación](#autenticación)).
 2. **El endpoint** solo traduce HTTP: recibe el DTO, llama al servicio y elige el código de respuesta. No tiene lógica de negocio.
 3. **El servicio** carga el aggregate con el repositorio, llama a sus métodos y guarda con `IUnitOfWork`. Nunca escribe eventos: los levanta el dominio y los recoge el DbContext.
 4. **El dominio** valida. Si una regla no se cumple lanza `DomainException`.
 5. **`ApiExceptionHandler`** convierte las excepciones en respuestas con un solo formato `{ title, status }`: `DomainException` → 400, `NotFoundException` → 404, `ConflictException` → 409, cualquier otra → 500 con mensaje genérico y el detalle en el log.
+
+---
+
+## Autenticación
+
+Hay dos credenciales y un solo lugar que las resuelve, `ApiKeyMiddleware`:
+
+| Credencial | Quién la usa | Qué deja en `CurrentAccount` |
+|---|---|---|
+| `X-Api-Key` | Integraciones (la tienda, un ERP) | Solo la cuenta. `ICurrentUser.UserId` queda en null. |
+| Cookie `crm_session` | Personas en el dashboard | La cuenta, el usuario y su rol. |
+
+1. `UseAuthentication()` lee la cookie (si la hay) y la descifra con Data Protection. Solo trae tres datos: usuario, cuenta y `session_version`.
+2. Si llegó `X-Api-Key`, manda la key: se autentica como siempre y, si es de solo lectura, todo lo que no sea `GET`/`HEAD` recibe 403.
+3. Si no, el middleware busca al usuario en la base y comprueba que siga activo, que sea de esa cuenta y que su `session_version` coincida con la de la cookie. Así desactivar a alguien, cambiarle el rol o la contraseña tiene efecto en su siguiente petición. Si no coincide, borra la cookie y responde 401.
+4. Los permisos se declaran en cada ruta con `.RequireUserSession()` y `.RequireAdmin()` (`EndpointAccessFilters`). `/api/users` y `/api/api-keys` exigen sesión de admin: una API key nunca puede crear keys ni dar acceso a nadie.
+
+Las rutas de `/auth` (login, logout, aceptar invitación) están fuera de `/api` porque se usan antes de tener sesión. Las claves de Data Protection viven en la tabla `data_protection_keys`, para que todas las instancias lean las mismas cookies y un despliegue no cierre las sesiones.
 
 ---
 
@@ -64,7 +82,7 @@ sequenceDiagram
 - Toda entidad que pertenece a una empresa implementa `IAccountScoped`. `CrmDbContext` recorre el modelo y le aplica un filtro global con nombre: `AccountId == CurrentAccountId`. Las tablas sin `account_id` (`customer_tags`, `webhook_deliveries`) se filtran a través de la entidad de la que dependen.
 - `CurrentAccountId` es una propiedad del contexto, no un valor capturado al construir el modelo: EF la evalúa en cada consulta. Si nadie se autenticó vale 0 y no se ve nada.
 - `Customer` tiene además un segundo filtro con nombre, `DeletedAt == null`, para el borrado lógico.
-- Solo dos lugares usan `IgnoreQueryFilters()`, ambos a propósito: la búsqueda de la API key (todavía no hay cuenta) y el despachador de webhooks (es un proceso del sistema).
+- `IgnoreQueryFilters()` solo se usa donde todavía no hay cuenta o no debe haberla, siempre a propósito: la búsqueda de la API key, las búsquedas de usuario que averiguan la cuenta (login, invitación, validar la sesión), la comprobación de que un email no exista en ninguna empresa y el despachador de webhooks (es un proceso del sistema).
 - `AccountIsolationTests` comprueba sobre el DbContext que cada tabla con cuenta solo devuelve filas de la cuenta actual, que con cuenta 0 no devuelve nada, y falla si alguien agrega una entidad `IAccountScoped` sin incluirla en la prueba.
 
 ---
@@ -105,14 +123,15 @@ flowchart TD
 
 | Patrón | Dónde | Para qué |
 |---|---|---|
-| Factory method | `Customer.Create`, `Tag.Create`, `CrmTask.Create`, `Order.Create`, `WebhookSubscription.Create`… | Nunca existe una entidad inválida: el constructor es privado y `Create` valida. |
+| Factory method | `Customer.Create`, `Tag.Create`, `CrmTask.Create`, `Order.Create`, `WebhookSubscription.Create`, `User.Invite`… | Nunca existe una entidad inválida: el constructor es privado y `Create` valida. |
 | Repository | `ICustomerRepository` y similares en Application; implementaciones en Infrastructure | El negocio pide "el cliente 42", no escribe SQL. |
 | Unit of Work | `IUnitOfWork`, implementado por `CrmDbContext` | Un caso de uso guarda todo junto o nada. |
 | Specification | `Specification<T>` con `ToExpression`, `And` y `All`; especificaciones de texto, estado y etiqueta en Domain; tracking y `minSpent` en Infrastructure | Cada filtro es una clase combinable que EF traduce a SQL. |
 | Domain events (Observer) | `AggregateRoot.Raise`; el DbContext los recoge al guardar | El dominio anuncia qué pasó sin saber quién escucha. |
 | Outbox | `events` y `webhook_deliveries` en la misma transacción que el cambio | Nunca se avisa de algo que no se guardó. |
-| Strategy | `IApiKeyHasher`, `IWebhookSigner` | Cambiar el algoritmo sin tocar a quien lo usa. |
-| Adapter | `IWebhookSender`: `LoggingWebhookSender` hoy, el sender HTTP más adelante | El despachador no sabe cómo se envía. |
+| Strategy | `IApiKeyHasher`, `IWebhookSigner`, `IPasswordHasher` | Cambiar el algoritmo sin tocar a quien lo usa. |
+| Adapter | `IWebhookSender`: `LoggingWebhookSender` hoy, el sender HTTP más adelante. `IdentityPasswordHasher` envuelve el `PasswordHasher` de ASP.NET Core Identity | Quien lo usa no depende de la librería ni del medio. |
+| Endpoint filters | `RequireUserSession()`, `RequireAdmin()` | Los permisos se declaran en la ruta, no con un `if` dentro de cada handler. |
 | Dependency Injection | `AddApplication`, `AddInfrastructure` y `Program.cs` como único punto de composición | Las piezas se conectan en un solo lugar. |
 
 ---
@@ -125,5 +144,6 @@ flowchart TD
 | `CrmTask` | — | Se crea, se lista y se completa sin tocar al cliente. |
 | `Order` | `OrderItem` | Los totales dependen de los ítems; un ítem no existe sin su orden. |
 | `Account` | — | Raíz de cada empresa. |
+| `User` | — | Sus reglas (invitación, bloqueo, versión de sesión) solo dependen de él. Que quede al menos un admin lo comprueba el servicio, porque necesita ver a los demás usuarios. |
 
 `Tag`, `ApiKey`, `TimelineEvent`, `WebhookSubscription` y `WebhookDelivery` son entidades con su propio ciclo de vida, pero sin eventos de dominio.

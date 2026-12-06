@@ -14,4 +14,11 @@ internal sealed class ApiKeyRepository(CrmDbContext db) : IApiKeyRepository
         db.ApiKeys
             .IgnoreQueryFilters()
             .FirstOrDefaultAsync(k => k.KeyHash == keyHash && !k.Revoked, cancellationToken);
+
+    public Task<ApiKey?> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
+        db.ApiKeys.FirstOrDefaultAsync(k => k.Id == id, cancellationToken);
+
+    // Las activas primero y, dentro de cada grupo, las más nuevas arriba.
+    public async Task<IReadOnlyList<ApiKey>> ListAsync(CancellationToken cancellationToken = default) =>
+        await db.ApiKeys.OrderBy(k => k.Revoked).ThenByDescending(k => k.Id).ToListAsync(cancellationToken);
 }

@@ -12,6 +12,11 @@ builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<CurrentAccount>();
 builder.Services.AddScoped<ICurrentAccount>(sp => sp.GetRequiredService<CurrentAccount>());
+builder.Services.AddScoped<ICurrentUser>(sp => sp.GetRequiredService<CurrentAccount>());
+
+// Solo lee y escribe la cookie. Quién es la empresa lo sigue decidiendo ApiKeyMiddleware.
+builder.Services.AddAuthentication(SessionCookie.Scheme)
+    .AddCookie(SessionCookie.Scheme, o => SessionCookie.Configure(o, builder.Environment));
 
 var app = builder.Build();
 
@@ -24,6 +29,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI(o => o.SwaggerEndpoint("/openapi/v1.json", "CRM API v1"));
 }
 
+app.UseAuthentication();
 app.UseMiddleware<ApiKeyMiddleware>();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }))
@@ -34,6 +40,9 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok" }))
     .Produces(StatusCodes.Status200OK);
 
 app.MapAccountEndpoints();
+app.MapAuthEndpoints();
+app.MapApiKeyEndpoints();
+app.MapUserEndpoints();
 app.MapCustomerEndpoints();
 app.MapTaskEndpoints();
 app.MapOrderEndpoints();

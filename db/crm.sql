@@ -13,14 +13,36 @@ CREATE TABLE accounts (
   created_at  timestamptz  NOT NULL DEFAULT now()
 );
 
+-- Personas que entran con email y contraseña. Una persona pertenece a una sola empresa
+-- y el email es único en todo el sistema: el login no necesita elegir empresa.
+CREATE TABLE users (
+  id                    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  account_id            bigint       NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+  email                 varchar(320) NOT NULL UNIQUE,              -- en minúsculas
+  password_hash         varchar(200),                              -- PBKDF2; null hasta aceptar la invitación
+  role                  varchar(10)  NOT NULL CHECK (role IN ('admin','member')),
+  active                boolean      NOT NULL DEFAULT true,
+  invitation_token_hash varchar(64)  UNIQUE,                       -- SHA-256 hex del token de un solo uso
+  invitation_expires_at timestamptz,
+  failed_login_count    int          NOT NULL DEFAULT 0,
+  locked_until          timestamptz,
+  last_login_at         timestamptz,
+  session_version       int          NOT NULL DEFAULT 0,           -- al subir, invalida las sesiones abiertas
+  created_at            timestamptz  NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_users_account ON users(account_id);
+
 CREATE TABLE api_keys (
-  id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  account_id   bigint      NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
-  key_hash     varchar(64) NOT NULL UNIQUE,   -- SHA-256 hex (la key en claro nunca se guarda)
-  prefix       varchar(16) NOT NULL,          -- para reconocer la key en un listado
-  revoked      boolean     NOT NULL DEFAULT false,
-  last_used_at timestamptz,
-  created_at   timestamptz NOT NULL DEFAULT now()
+  id                 bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  account_id         bigint       NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+  name               varchar(100) NOT NULL,                         -- para qué se usa: "Tienda en línea", "ERP"
+  read_only          boolean      NOT NULL DEFAULT false,           -- solo GET
+  created_by_user_id bigint       REFERENCES users(id) ON DELETE RESTRICT,  -- null en la key del alta
+  key_hash           varchar(64)  NOT NULL UNIQUE,   -- SHA-256 hex (la key en claro nunca se guarda)
+  prefix             varchar(16)  NOT NULL,          -- para reconocer la key en un listado
+  revoked            boolean      NOT NULL DEFAULT false,
+  last_used_at       timestamptz,
+  created_at         timestamptz  NOT NULL DEFAULT now()
 );
 CREATE INDEX ix_api_keys_account ON api_keys(account_id);
 
@@ -180,3 +202,13 @@ CREATE TABLE webhook_deliveries (
 );
 CREATE INDEX ix_deliveries_due ON webhook_deliveries(next_retry_at) WHERE status = 'pending';
 CREATE INDEX ix_deliveries_subscription ON webhook_deliveries(subscription_id);
+
+-- ---------- SESIONES ----------
+
+-- Claves de ASP.NET Core Data Protection, que cifran la cookie de sesión. Viven en la base
+-- para que todas las instancias las compartan y sobrevivan a cada despliegue.
+CREATE TABLE data_protection_keys (
+  id            integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  friendly_name text,
+  xml           text
+);

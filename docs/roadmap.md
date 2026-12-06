@@ -14,11 +14,11 @@ Hoy el despachador existe y está probado, pero usa `LoggingWebhookSender`, que 
 
 **Por qué primero:** es la única pieza construida a medias, y la tienda la necesita para enterarse de cambios.
 
-## 2. Gestión de API keys
+## 2. Gestión de API keys ✅
 
-Endpoints para crear una segunda key, listarlas por prefijo y revocarlas, con varias keys activas por empresa durante la rotación.
+Hecho: varias keys por empresa, con nombre y opción de solo lectura; crear, listar y revocar desde la sesión de un admin (ver [cuentas](api/cuentas.md#api-keys)).
 
-**Por qué:** hoy, si una key se filtra, solo se puede revocar a mano en la base.
+Pendiente: permisos por área (solo clientes, solo órdenes) si alguna integración los necesita.
 
 ## 3. Cambios de esquema versionados
 
@@ -26,9 +26,15 @@ Pasar de un único `db/crm.sql` a scripts numerados (por ejemplo con DbUp o Flyw
 
 **Por qué:** el primer cambio de esquema con datos reales no se puede hacer recreando la base.
 
-## 4. Usuarios del equipo
+## 4. Usuarios del equipo (en parte ✅)
 
-Login de las personas de cada empresa, con roles. `author` en las notas y `assignedTo` en las tareas pasarían a ser el usuario autenticado en lugar de texto libre.
+Hecho: login con email y contraseña, sesión por cookie, roles `admin` y `member`, invitaciones de un solo uso y restablecer acceso desde un admin (ver [usuarios y sesión](api/usuarios-y-sesion.md)).
+
+Pendiente:
+- `author` en las notas y `assignedTo` en las tareas pasan a ser el usuario autenticado en lugar de texto libre.
+- Envío de invitaciones y "olvidé mi contraseña" por correo (por ejemplo con SES).
+- Segundo factor (TOTP) para los admins.
+- Límite de intentos por IP en `/auth/login`. Necesita antes `UseForwardedHeaders`: detrás del balanceador, todas las peticiones llegan con la IP del balanceador y un límite por IP bloquearía a todos a la vez.
 
 ## 5. Operación
 
