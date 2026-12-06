@@ -131,3 +131,63 @@ GROUP BY o.customer_id
 **Decisión.** `POST /api/orders` responde 201 la primera vez y 200 con la orden existente si el `externalId` ya estaba registrado en la empresa. Si dos reintentos llegan a la vez y el índice único rechaza el segundo, leo la orden ganadora y respondo 200 en vez de 409.
 
 **Por qué.** La tienda reintenta cuando no recibe respuesta. Para ella, un reintento que choca con otro reintento sigue siendo "la orden ya está": devolver 409 la obligaría a manejar un caso que no es un error.
+
+---
+
+## Personas con sesión, integraciones con API key
+
+**Decisión.** Las personas entran con email y contraseña y reciben una cookie de sesión. Las integraciones siguen con `X-Api-Key`. Las dos credenciales las resuelve el mismo middleware, y el resto de la API solo ve `ICurrentAccount`.
+
+**Por qué.** Un dashboard en el navegador no debe guardar una API key: quedaría en el JavaScript o en `localStorage`, al alcance de cualquier script de la página. Además, una key no dice quién hizo cada cosa ni se puede quitar a una sola persona.
+
+---
+
+## Cookie HttpOnly y no un JWT
+
+**Decisión.** La sesión es una cookie `crm_session` HttpOnly, SameSite=Strict y Secure, cifrada con ASP.NET Core Data Protection. El dashboard y la API se publican bajo el mismo dominio (en AWS, una distribución de CloudFront que manda `/api` y `/auth` al balanceador y el resto al dashboard).
+
+**Por qué.** Un JWT en el navegador vive en `localStorage` o en memoria, y lo puede leer cualquier script de la página. La cookie HttpOnly no. Con el mismo dominio, `SameSite=Strict` frena CSRF sin tokens antiforgery y no hace falta CORS.
+
+**Descartado.** JWT con refresh tokens: más piezas (rotación, revocación, almacenamiento) para un beneficio que aquí no aplica, porque no hay varios servicios que tengan que validar el token por su cuenta.
+
+---
+
+## La sesión se valida contra la base en cada petición
+
+**Decisión.** La cookie solo lleva usuario, cuenta y `session_version`. En cada petición el middleware busca al usuario por su Id y comprueba que siga activo y que la versión coincida. Desactivar, cambiar el rol, cambiar la contraseña o restablecerla suben la versión.
+
+**Por qué.** Una cookie de 8 horas que solo se valida por su firma seguiría abriendo la puerta a alguien que ya no trabaja en la empresa. El costo es una consulta por clave primaria por petición, a cambio de que quitar un acceso sea inmediato.
+
+---
+
+## Contraseñas con el `PasswordHasher` de Identity, sin Identity completo
+
+**Decisión.** `IdentityPasswordHasher` envuelve `PasswordHasher<T>` de `Microsoft.Extensions.Identity.Core` (PBKDF2-HMAC-SHA512, sal aleatoria, 100.000 iteraciones). No uso `UserManager`, `SignInManager` ni sus tablas.
+
+**Por qué.** Escribir un hash de contraseñas propio es la forma más segura de equivocarse. El de Identity está auditado y guarda su versión dentro del hash, así que se puede subir el costo más adelante sin invalidar los existentes. El resto de Identity trae un esquema de tablas y una forma de trabajar que no encajan con el SQL escrito a mano ni con los usuarios por empresa.
+
+**Reglas.** Mínimo 12 caracteres y máximo 128, sin exigir mayúsculas ni símbolos (NIST 800-63B). Tras 5 fallos seguidos, el usuario queda bloqueado 15 minutos. El login responde el mismo 401 para todo y verifica contra un hash de relleno cuando el email no existe, para no revelar qué emails tienen cuenta.
+
+---
+
+## Invitaciones sin correo
+
+**Decisión.** Invitar a alguien devuelve un token de un solo uso, válido 72 horas, que el admin entrega a la persona. Reenviar la invitación también sirve para restablecer una contraseña olvidada: anula la anterior y cierra las sesiones.
+
+**Por qué.** Enviar correos exige un proveedor, plantillas, dominio verificado y manejar rebotes. Con el token, el flujo completo funciona hoy, y cuando haya correo el mismo token viajará en un enlace.
+
+---
+
+## Email único en todo el sistema
+
+**Decisión.** Un usuario pertenece a una sola empresa y su email es único entre todas.
+
+**Por qué.** El login no necesita preguntar a qué empresa se quiere entrar, y la empresa sale del usuario igual que sale de la API key. Si un día una persona necesita estar en varias empresas, el cambio es una tabla de membresías y un paso para elegir la empresa.
+
+---
+
+## API keys con nombre y solo lectura, gestionadas solo por admins con sesión
+
+**Decisión.** Cada key tiene un nombre y puede ser de solo lectura. Crearlas, listarlas y revocarlas exige sesión de un admin; con una API key esas rutas responden 403.
+
+**Por qué.** Con varias integraciones hay que saber cuál revocar. Solo lectura cubre el caso más común (un reporte o un tablero externo) y se aplica en el middleware según el método HTTP, sin tocar cada endpoint. Si una key pudiera crear otras, una key filtrada serviría para fabricarse una nueva y quedarse dentro aunque se revoque la original.

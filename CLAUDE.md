@@ -22,3 +22,5 @@ Se construye un paso a la vez según la sección 6 de la guía; no avanzar hasta
 - [x] Paso 7. Órdenes y consentimiento
 - [x] Paso 8. Estructura de webhooks
 - [x] Paso 9. Pruebas finales y documentación
+- [x] Paso 10. Usuarios por empresa (login, sesión por cookie, roles admin/member, invitaciones) y gestión de API keys
+  (fuera de la guía original; rama `feature/usuarios-y-api-keys`)

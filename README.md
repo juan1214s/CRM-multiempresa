@@ -1,19 +1,20 @@
 # CRM multiempresa
 
-API de un CRM para varias empresas, hecha en .NET 10 y PostgreSQL. Cada empresa tiene su propia API key y solo ve sus propios datos: clientes con contacto, direcciones y tracking de campañas; su seguimiento (notas, etiquetas, tareas); un historial de todo lo que les pasa; y las compras que una tienda en línea registra por API.
+API de un CRM para varias empresas, hecha en .NET 10 y PostgreSQL. Las personas de cada empresa entran con email y contraseña, sus integraciones usan API keys, y cada una solo ve sus propios datos: clientes con contacto, direcciones y tracking de campañas; su seguimiento (notas, etiquetas, tareas); un historial de todo lo que les pasa; y las compras que una tienda en línea registra por API.
 
 Es un proyecto de portafolio: además de funcionar, cada decisión está explicada en el código (comentarios que dicen el porqué), en la documentación de cada ruta y en [`docs/decisiones.md`](docs/decisiones.md).
 
 ## Qué tiene
 
-- **Multiempresa de verdad.** La empresa se deduce de la API key, nunca de un parámetro. Un filtro global de EF Core aísla toda tabla con cuenta, y una prueba falla si se agrega una entidad nueva sin cubrirla.
+- **Multiempresa de verdad.** La empresa se deduce de la API key o de la sesión, nunca de un parámetro. Un filtro global de EF Core aísla toda tabla con cuenta, y una prueba falla si se agrega una entidad nueva sin cubrirla.
+- **Usuarios y API keys.** Login con contraseña (PBKDF2) y cookie de sesión HttpOnly, roles `admin` y `member`, invitaciones de un solo uso, bloqueo tras intentos fallidos y acceso que se quita al instante. Varias API keys por empresa, con nombre y opción de solo lectura, que solo un admin con sesión puede crear o revocar.
 - **Clientes** con email único por empresa, direcciones, tracking en `jsonb` (con búsqueda por índice GIN), notas, etiquetas, bloqueo y borrado lógico.
 - **Línea de tiempo** inmutable: cada cambio guarda un evento en la misma transacción que el cambio.
 - **Tareas** sobre clientes.
 - **Órdenes** que envía la tienda: idempotentes por `externalId`, con validación de totales en `decimal`, máquina de estados y resumen de gasto por cliente calculado en la base.
 - **Webhooks** con patrón *outbox*: suscripciones, entregas pendientes, firma HMAC-SHA256, reintentos con espera creciente y un despachador. El envío HTTP real queda fuera de alcance: hoy un sender de relleno solo escribe en el log.
 - **Swagger** con todas las rutas, sus respuestas posibles y el botón "Authorize".
-- **239 pruebas**: unitarias e integración con Testcontainers.
+- **315 pruebas**: unitarias e integración con Testcontainers.
 
 ## Stack
 
@@ -26,13 +27,13 @@ Sin MediatR, AutoMapper ni FluentValidation: menos piezas que entender y explica
 Necesitas el SDK de .NET 10 (o uno más nuevo) y Docker.
 
 ```bash
-docker compose up -d          # Postgres 16 en el puerto 5433, con las 13 tablas de db/crm.sql
+docker compose up -d          # Postgres 16 en el puerto 5433, con las 15 tablas de db/crm.sql
 dotnet build
 dotnet test                   # usa su propio Postgres con Testcontainers
 dotnet run --project src/Crm.Api --urls http://localhost:5207
 ```
 
-Swagger queda en http://localhost:5207/swagger (solo en Desarrollo). Para probar las rutas de `/api`, pulsa **Authorize** y pega la API key.
+Swagger queda en http://localhost:5207/swagger (solo en Desarrollo). Para probar las rutas de `/api`, pulsa **Authorize** y pega la API key, o inicia sesión con `POST /auth/login`: la cookie queda en el navegador y Swagger la envía sola.
 
 ### Configuración
 
@@ -55,10 +56,12 @@ Crea una empresa, un cliente, una nota, una etiqueta y una tarea, y muestra el h
 ```bash
 BASE=http://localhost:5207
 
-# 1. Alta de la empresa: la API key solo aparece en esta respuesta
-API_KEY=$(curl -s -X POST $BASE/admin/accounts \
+# 1. Alta de la empresa: la API key y la invitación del admin solo aparecen en esta respuesta
+ACCOUNT=$(curl -s -X POST $BASE/admin/accounts \
   -H "X-Admin-Key: dev-admin-key-solo-local" -H "Content-Type: application/json" \
-  -d '{"name": "Tienda Aurora", "currency": "COP"}' | sed -E 's/.*"apiKey":"([^"]+)".*/\1/')
+  -d '{"name": "Tienda Aurora", "currency": "COP", "ownerEmail": "dueno@tienda.com"}')
+API_KEY=$(echo "$ACCOUNT" | sed -E 's/.*"apiKey":"([^"]+)".*/\1/')
+INVITATION=$(echo "$ACCOUNT" | sed -E 's/.*"token":"([^"]+)".*/\1/')
 echo "API key: $API_KEY"
 
 # 2. Cliente
@@ -89,6 +92,22 @@ curl -s $BASE/api/customers/$CUSTOMER_ID/timeline -H "X-Api-Key: $API_KEY"; echo
 
 El historial muestra `task.created`, `customer.tag_added`, `customer.note_added` y `customer.created`.
 
+Y lo mismo desde el lado de una persona: el admin fija su contraseña, crea una key de solo lectura para reportes e invita a alguien de su equipo.
+
+```bash
+# 7. El admin acepta su invitación: queda con la sesión abierta en cookies.txt
+curl -s -c cookies.txt -X POST $BASE/auth/accept-invitation -H "Content-Type: application/json" \
+  -d "{\"token\": \"$INVITATION\", \"password\": \"una frase larga y facil de recordar\"}"; echo
+
+# 8. Una API key de solo lectura para un tablero de reportes
+curl -s -b cookies.txt -X POST $BASE/api/api-keys -H "Content-Type: application/json" \
+  -d '{"name": "Reportes", "readOnly": true}'; echo
+
+# 9. Invitar a alguien del equipo: el token se le entrega a esa persona
+curl -s -b cookies.txt -X POST $BASE/api/users -H "Content-Type: application/json" \
+  -d '{"email": "laura@tienda.com", "role": "member"}'; echo
+```
+
 ## Estructura
 
 ```
@@ -110,8 +129,8 @@ Las dependencias solo apuntan hacia el dominio: Application declara las interfac
 | [`docs/arquitectura.md`](docs/arquitectura.md) | Capas, flujo de una petición, cómo se guardan los eventos y dónde está cada patrón de diseño. |
 | [`docs/decisiones.md`](docs/decisiones.md) | Qué se eligió, qué se descartó y por qué. |
 | [`docs/roadmap.md`](docs/roadmap.md) | Qué falta y en qué orden lo haría. |
-| [`docs/api/`](docs/api/) | Una guía por área: [cuentas](docs/api/cuentas.md), [clientes](docs/api/clientes.md), [línea de tiempo](docs/api/linea-de-tiempo.md), [etiquetas y notas](docs/api/etiquetas-y-notas.md), [tareas](docs/api/tareas.md), [órdenes](docs/api/ordenes.md) y [webhooks](docs/api/webhooks.md). |
+| [`docs/api/`](docs/api/) | Una guía por área: [cuentas y API keys](docs/api/cuentas.md), [usuarios y sesión](docs/api/usuarios-y-sesion.md), [clientes](docs/api/clientes.md), [línea de tiempo](docs/api/linea-de-tiempo.md), [etiquetas y notas](docs/api/etiquetas-y-notas.md), [tareas](docs/api/tareas.md), [órdenes](docs/api/ordenes.md) y [webhooks](docs/api/webhooks.md). |
 
 ## Fuera de alcance
 
-La tienda en línea (catálogo, carrito, inventario, pagos y envíos), la infraestructura en la nube, el envío HTTP real de webhooks, usuarios del equipo con login, segmentos guardados, rotación de API keys por API, envío de correos, migraciones de EF Core e interfaz gráfica.
+La tienda en línea (catálogo, carrito, inventario, pagos y envíos), la infraestructura en la nube, el envío HTTP real de webhooks, segmentos guardados, envío de correos (las invitaciones se entregan a mano), segundo factor de autenticación, migraciones de EF Core e interfaz gráfica.
