@@ -41,6 +41,7 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok" }))
 
 app.MapAccountEndpoints();
 app.MapAuthEndpoints();
+app.MapApiKeyEndpoints();
 app.MapCustomerEndpoints();
 app.MapTaskEndpoints();
 app.MapOrderEndpoints();

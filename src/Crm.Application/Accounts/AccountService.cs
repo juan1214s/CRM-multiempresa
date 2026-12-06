@@ -17,8 +17,7 @@ public sealed class AccountService(
     public async Task<CreateAccountResponse> CreateAsync(CreateAccountRequest request, CancellationToken cancellationToken = default)
     {
         var account = Account.Create(request.Name, request.Currency);
-        var generated = hasher.Generate();
-        var apiKey = ApiKey.Create(account, InitialApiKeyName, generated.Hash, generated.Prefix);
+        var (apiKey, plainKey) = ApiKeyIssuer.Issue(hasher, account, InitialApiKeyName);
 
         // Toda empresa nace con un administrador: sin él, nadie podría crear keys ni invitar usuarios.
         var (owner, invitation) = Invitations.Create(hasher, account, request.OwnerEmail!, UserRole.Admin, clock.GetUtcNow());
@@ -30,7 +29,7 @@ public sealed class AccountService(
         // Un solo guardado: la cuenta, su key y su admin nacen juntos o no nace ninguno.
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return new CreateAccountResponse(account.Id, account.Name, account.Currency, generated.PlainKey,
+        return new CreateAccountResponse(account.Id, account.Name, account.Currency, plainKey,
             Invitations.ToResponse(owner, invitation));
     }
 
