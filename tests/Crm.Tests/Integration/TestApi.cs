@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Crm.Application;
+using Npgsql;
 
 namespace Crm.Tests;
 
@@ -36,6 +37,52 @@ internal static class TestApi
     }
 
     public static string UniqueEmail(string prefix = "cliente") => $"{prefix}-{Guid.NewGuid():N}@correo.com";
+
+    public const string Password = "una clave de prueba larga";
+
+    // Un cliente con cookies (CreateClient las guarda por defecto) y la sesión del primer admin abierta.
+    public static async Task<(HttpClient Session, CreateAccountResponse Account)> NewAdminSessionAsync(
+        this CrmApiFactory factory, string name = "Empresa con sesión")
+    {
+        var account = await factory.CreateClient().CreateAccountAsync(name);
+        var session = await factory.AcceptInvitationAsync(account.OwnerInvitation.Token);
+        return (session, account);
+    }
+
+    public static async Task<HttpClient> AcceptInvitationAsync(this CrmApiFactory factory, string token, string password = Password)
+    {
+        var session = factory.CreateClient();
+        var response = await session.PostAsJsonAsync("/auth/accept-invitation", new AcceptInvitationRequest(token, password));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return session;
+    }
+
+    public static async Task<HttpClient> LoginAsync(this CrmApiFactory factory, string email, string password = Password)
+    {
+        var session = factory.CreateClient();
+        var response = await session.PostAsJsonAsync("/auth/login", new LoginRequest(email, password));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return session;
+    }
+
+    // Para preparar estados difíciles de alcanzar por la API (una invitación vencida, un bloqueo que ya pasó).
+    public static async Task ExecuteSqlAsync(this CrmApiFactory factory, string sql, long id)
+    {
+        await using var connection = new NpgsqlConnection(factory.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("id", id);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    public static async Task<T> ScalarAsync<T>(this CrmApiFactory factory, string sql, long id)
+    {
+        await using var connection = new NpgsqlConnection(factory.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("id", id);
+        return (T)(await command.ExecuteScalarAsync())!;
+    }
 }
 
 internal sealed record ProblemBody(string Title, int Status);

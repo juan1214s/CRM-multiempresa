@@ -14,8 +14,9 @@ public sealed record CreateAccountRequest(string Name, string? Currency = null, 
 /// <param name="OwnerInvitation">Invitación del primer administrador. Se entrega a esa persona para que fije su contraseña.</param>
 public sealed record CreateAccountResponse(long AccountId, string Name, string Currency, string ApiKey, InvitationResponse OwnerInvitation);
 
-/// <summary>Empresa dueña de la API key usada en la petición.</summary>
+/// <summary>Empresa dueña de la API key o de la sesión usada en la petición.</summary>
 /// <param name="AccountId">Identificador de la empresa. Ejemplo: 1.</param>
 /// <param name="Name">Nombre de la empresa. Ejemplo: "Tienda Aurora".</param>
 /// <param name="Currency">Moneda de la empresa. Ejemplo: "USD".</param>
-public sealed record CurrentAccountResponse(long AccountId, string Name, string Currency);
+/// <param name="User">Usuario de la sesión. Null cuando la petición llega con una API key.</param>
+public sealed record CurrentAccountResponse(long AccountId, string Name, string Currency, CurrentUserResponse? User = null);

@@ -9,6 +9,7 @@ public sealed class AccountService(
     IApiKeyHasher hasher,
     IUnitOfWork unitOfWork,
     ICurrentAccount currentAccount,
+    ICurrentUser currentUser,
     TimeProvider clock)
 {
     public const string InitialApiKeyName = "Clave inicial";
@@ -37,6 +38,8 @@ public sealed class AccountService(
     {
         var account = await accounts.GetByIdAsync(currentAccount.AccountId, cancellationToken)
             ?? throw new NotFoundException("La cuenta no existe.");
-        return new CurrentAccountResponse(account.Id, account.Name, account.Currency);
+        var user = currentUser.UserId is { } userId ? await users.GetByIdAsync(userId, cancellationToken) : null;
+        return new CurrentAccountResponse(account.Id, account.Name, account.Currency,
+            user is null ? null : AuthService.ToResponse(user));
     }
 }

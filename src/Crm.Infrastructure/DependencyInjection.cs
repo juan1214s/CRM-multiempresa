@@ -1,4 +1,5 @@
 using Crm.Application;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +32,14 @@ public static class DependencyInjection
         services.AddScoped<ICustomerSpecifications, CustomerSpecifications>();
         services.AddScoped<IOrderRepository, OrderRepository>();
         services.AddSingleton<IApiKeyHasher, Sha256ApiKeyHasher>();
+        services.AddSingleton<IPasswordHasher, IdentityPasswordHasher>();
+
+        // Las claves que cifran la cookie de sesión se guardan en Postgres y no en el disco del contenedor:
+        // si no, cada despliegue cerraría todas las sesiones, y con dos instancias detrás del balanceador
+        // una no podría leer las cookies que firmó la otra.
+        services.AddDataProtection()
+            .SetApplicationName("crm")
+            .PersistKeysToDbContext<CrmDbContext>();
 
         services.AddScoped<IWebhookSubscriptionRepository, WebhookSubscriptionRepository>();
         services.AddScoped<IWebhookDeliveryRepository, WebhookDeliveryRepository>();

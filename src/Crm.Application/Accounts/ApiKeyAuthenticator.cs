@@ -1,9 +1,11 @@
 namespace Crm.Application;
 
+public sealed record ApiKeyIdentity(long AccountId, bool ReadOnly);
+
 public sealed class ApiKeyAuthenticator(IApiKeyRepository apiKeys, IApiKeyHasher hasher, IUnitOfWork unitOfWork)
 {
     // Una key inexistente y una revocada dan el mismo null: distinguirlas daría pistas a quien prueba keys.
-    public async Task<long?> AuthenticateAsync(string? plainKey, CancellationToken cancellationToken = default)
+    public async Task<ApiKeyIdentity?> AuthenticateAsync(string? plainKey, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(plainKey))
             return null;
@@ -14,6 +16,6 @@ public sealed class ApiKeyAuthenticator(IApiKeyRepository apiKeys, IApiKeyHasher
 
         apiKey.MarkUsed(DateTimeOffset.UtcNow);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return apiKey.AccountId;
+        return new ApiKeyIdentity(apiKey.AccountId, apiKey.ReadOnly);
     }
 }

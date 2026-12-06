@@ -202,3 +202,13 @@ CREATE TABLE webhook_deliveries (
 );
 CREATE INDEX ix_deliveries_due ON webhook_deliveries(next_retry_at) WHERE status = 'pending';
 CREATE INDEX ix_deliveries_subscription ON webhook_deliveries(subscription_id);
+
+-- ---------- SESIONES ----------
+
+-- Claves de ASP.NET Core Data Protection, que cifran la cookie de sesión. Viven en la base
+-- para que todas las instancias las compartan y sobrevivan a cada despliegue.
+CREATE TABLE data_protection_keys (
+  id            integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  friendly_name text,
+  xml           text
+);
