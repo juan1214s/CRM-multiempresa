@@ -39,21 +39,30 @@ internal sealed class OrderRepository(CrmDbContext db) : IOrderRepository
 
     public async Task<CustomerOrderSummary> GetCustomerSummaryAsync(long customerId, CancellationToken cancellationToken = default)
     {
-        var orders = db.Orders.Where(o => o.CustomerId == customerId);
+        var summaries = await GetCustomerSummariesAsync([customerId], cancellationToken);
+        return summaries[customerId];
+    }
 
-        // Tres agregados en una sola ida a la base: COUNT, SUM con filtro y MAX.
-        var summary = await orders
+    public async Task<IReadOnlyDictionary<long, CustomerOrderSummary>> GetCustomerSummariesAsync(
+        IReadOnlyCollection<long> customerIds, CancellationToken cancellationToken = default)
+    {
+        // Tres agregados por cliente en una sola ida a la base: COUNT, SUM con filtro y MAX,
+        // agrupados por cliente. Una página del listado cuesta una consulta, no una por cliente.
+        var rows = await db.Orders
+            .Where(o => customerIds.Contains(o.CustomerId))
             .GroupBy(o => o.CustomerId)
             .Select(g => new
             {
+                CustomerId = g.Key,
                 Count = g.Count(),
                 Spent = g.AsQueryable().Where(CountsAsSpent).Sum(o => (decimal?)o.Total),
                 Last = g.Max(o => (DateTimeOffset?)o.PlacedAt)
             })
-            .FirstOrDefaultAsync(cancellationToken);
+            .ToListAsync(cancellationToken);
 
-        return summary is null
-            ? new CustomerOrderSummary(0, 0m, null)
-            : new CustomerOrderSummary(summary.Count, summary.Spent ?? 0m, summary.Last);
+        var found = rows.ToDictionary(r => r.CustomerId, r => new CustomerOrderSummary(r.Count, r.Spent ?? 0m, r.Last));
+
+        // Un cliente sin órdenes no aparece en el GROUP BY: recibe un resumen en cero.
+        return customerIds.Distinct().ToDictionary(id => id, id => found.GetValueOrDefault(id, CustomerOrderSummary.Empty));
     }
 }
