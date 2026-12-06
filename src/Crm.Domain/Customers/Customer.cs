@@ -1,12 +1,11 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace Crm.Domain;
 
-public sealed partial class Customer : AggregateRoot, IAccountScoped
+public sealed class Customer : AggregateRoot, IAccountScoped
 {
-    public const int EmailMaxLength = 320;
+    public const int EmailMaxLength = Text.EmailMaxLength;
     public const int NameMaxLength = 100;
     public const int PhoneMaxLength = 30;
     public const int TrackingMaxKeys = 20;
@@ -53,7 +52,7 @@ public sealed partial class Customer : AggregateRoot, IAccountScoped
         var customer = new Customer
         {
             AccountId = accountId,
-            Email = NormalizeEmail(email),
+            Email = Text.Email(email),
             FirstName = Text.Optional(firstName, "firstName", NameMaxLength),
             LastName = Text.Optional(lastName, "lastName", NameMaxLength),
             Phone = Text.Optional(phone, "phone", PhoneMaxLength),
@@ -201,18 +200,6 @@ public sealed partial class Customer : AggregateRoot, IAccountScoped
 
     private void Touch() => UpdatedAt = DateTimeOffset.UtcNow;
 
-    public static string NormalizeEmail(string? email)
-    {
-        var normalized = email?.Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(normalized))
-            throw new DomainException("El email es obligatorio.");
-        if (normalized.Length > EmailMaxLength)
-            throw new DomainException($"El email admite como máximo {EmailMaxLength} caracteres.");
-        if (!EmailFormat().IsMatch(normalized))
-            throw new DomainException("El email no tiene un formato válido.");
-        return normalized;
-    }
-
     private static string SerializeTracking(IReadOnlyDictionary<string, string>? tracking)
     {
         if (tracking is null || tracking.Count == 0)
@@ -236,9 +223,4 @@ public sealed partial class Customer : AggregateRoot, IAccountScoped
         }
         return JsonSerializer.Serialize(clean);
     }
-
-    // Deliberadamente simple: una regex "completa" del RFC 5322 rechaza emails reales y
-    // acepta basura. La única validación definitiva es enviar un correo.
-    [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
-    private static partial Regex EmailFormat();
 }

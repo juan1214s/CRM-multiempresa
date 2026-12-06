@@ -36,21 +36,50 @@ public class ApiKeyTests
     public void Create_RejectsHashThatIsNotSha256Hex()
     {
         var account = Account.Create("Aurora");
-        Assert.Throws<DomainException>(() => ApiKey.Create(account, "corto", "crm_12345678"));
+        Assert.Throws<DomainException>(() => ApiKey.Create(account, "Tienda", "corto", "crm_12345678"));
     }
 
     [Fact]
     public void Create_RejectsPrefixOfWrongLength()
     {
         var account = Account.Create("Aurora");
-        Assert.Throws<DomainException>(() => ApiKey.Create(account, new string('a', 64), "crm_"));
+        Assert.Throws<DomainException>(() => ApiKey.Create(account, "Tienda", new string('a', 64), "crm_"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Create_RequiresName(string name)
+    {
+        var generated = _hasher.Generate();
+        Assert.Throws<DomainException>(() => ApiKey.Create(Account.Create("Aurora"), name, generated.Hash, generated.Prefix));
+    }
+
+    [Fact]
+    public void Create_RejectsNameLongerThanLimit()
+    {
+        var generated = _hasher.Generate();
+        var name = new string('n', ApiKey.NameMaxLength + 1);
+        Assert.Throws<DomainException>(() => ApiKey.Create(Account.Create("Aurora"), name, generated.Hash, generated.Prefix));
+    }
+
+    [Fact]
+    public void Create_TrimsNameAndKeepsReadOnlyAndCreator()
+    {
+        var generated = _hasher.Generate();
+
+        var apiKey = ApiKey.Create(Account.Create("Aurora"), "  Reportes  ", generated.Hash, generated.Prefix, readOnly: true, createdByUserId: 7);
+
+        Assert.Equal("Reportes", apiKey.Name);
+        Assert.True(apiKey.ReadOnly);
+        Assert.Equal(7, apiKey.CreatedByUserId);
     }
 
     [Fact]
     public void Revoke_MarksKeyAsRevoked()
     {
         var generated = _hasher.Generate();
-        var apiKey = ApiKey.Create(Account.Create("Aurora"), generated.Hash, generated.Prefix);
+        var apiKey = ApiKey.Create(Account.Create("Aurora"), "Tienda", generated.Hash, generated.Prefix);
 
         apiKey.Revoke();
 

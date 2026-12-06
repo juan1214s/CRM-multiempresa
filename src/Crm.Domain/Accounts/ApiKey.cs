@@ -4,11 +4,23 @@ namespace Crm.Domain;
 public sealed class ApiKey : Entity, IAccountScoped
 {
     public const int PrefixLength = 12;
+    public const int NameMaxLength = 100;
     private const int Sha256HexLength = 64;
 
     private ApiKey() { }
 
     public long AccountId { get; private set; }
+
+    // Para qué se usa la key ("Tienda en línea", "ERP"): sin esto, un listado de prefijos
+    // no dice cuál revocar cuando una integración deja de usarse o se filtra.
+    public string Name { get; private set; } = null!;
+
+    // Una key de solo lectura sirve para reportes o tableros externos: si se filtra,
+    // nadie puede modificar ni borrar datos con ella.
+    public bool ReadOnly { get; private set; }
+
+    // Null en la key que nace con la empresa: todavía no hay ningún usuario que la cree.
+    public long? CreatedByUserId { get; private set; }
     public string KeyHash { get; private set; } = null!;
     public string Prefix { get; private set; } = null!;
     public bool Revoked { get; private set; }
@@ -19,7 +31,8 @@ public sealed class ApiKey : Entity, IAccountScoped
     // EF Core enlaza la FK al guardar ambas filas en el mismo SaveChanges.
     public Account Account { get; private set; } = null!;
 
-    public static ApiKey Create(Account account, string keyHash, string prefix)
+    public static ApiKey Create(
+        Account account, string name, string keyHash, string prefix, bool readOnly = false, long? createdByUserId = null)
     {
         ArgumentNullException.ThrowIfNull(account);
         if (keyHash is not { Length: Sha256HexLength })
@@ -31,6 +44,9 @@ public sealed class ApiKey : Entity, IAccountScoped
         {
             Account = account,
             AccountId = account.Id,
+            Name = Text.Required(name, "name", NameMaxLength),
+            ReadOnly = readOnly,
+            CreatedByUserId = createdByUserId,
             KeyHash = keyHash,
             Prefix = prefix,
             CreatedAt = DateTimeOffset.UtcNow

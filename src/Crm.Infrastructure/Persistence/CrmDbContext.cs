@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Crm.Application;
 using Crm.Domain;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql;
@@ -10,7 +11,7 @@ using Npgsql;
 namespace Crm.Infrastructure;
 
 public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options, ICurrentAccount currentAccount)
-    : DbContext(options), IUnitOfWork
+    : DbContext(options), IUnitOfWork, IDataProtectionKeyContext
 {
     // Es una propiedad y no un campo capturado en OnModelCreating: el modelo se construye
     // una sola vez y se comparte, pero EF evalúa esta propiedad en cada consulta.
@@ -18,6 +19,8 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options, ICurren
 
     public DbSet<Account> Accounts => Set<Account>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+    public DbSet<User> Users => Set<User>();
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<TimelineEvent> Events => Set<TimelineEvent>();
     public DbSet<Tag> Tags => Set<Tag>();

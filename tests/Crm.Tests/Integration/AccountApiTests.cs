@@ -53,6 +53,63 @@ public class AccountApiTests(CrmApiFactory factory)
     }
 
     [Fact]
+    public async Task CreateAccount_CreatesAdminOwnerWithInvitationAndNamedInitialKey()
+    {
+        var email = TestApi.UniqueEmail("Dueno");
+        var response = await _client.SendCreateAccountAsync(new CreateAccountRequest("Con dueño", null, "  " + email.ToUpperInvariant()));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = (await response.Content.ReadFromJsonAsync<CreateAccountResponse>())!;
+        var invitation = created.OwnerInvitation;
+        Assert.Equal(email.ToLowerInvariant(), invitation.Email);
+        Assert.StartsWith("inv_", invitation.Token);
+        Assert.True(invitation.ExpiresAt > DateTimeOffset.UtcNow.AddHours(71));
+
+        await using var connection = new NpgsqlConnection(factory.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT u.account_id, u.role, u.password_hash IS NULL, u.invitation_token_hash, k.name " +
+            "FROM users u JOIN api_keys k ON k.account_id = u.account_id WHERE u.id = @id", connection);
+        command.Parameters.AddWithValue("id", invitation.UserId);
+        await using var reader = await command.ExecuteReaderAsync();
+
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal(created.AccountId, reader.GetInt64(0));
+        Assert.Equal("admin", reader.GetString(1));
+        Assert.True(reader.GetBoolean(2));
+        Assert.Matches("^[0-9a-f]{64}$", reader.GetString(3));
+        Assert.NotEqual(invitation.Token, reader.GetString(3));
+        Assert.Equal("Clave inicial", reader.GetString(4));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("sin-arroba")]
+    public async Task CreateAccount_WithoutValidOwnerEmail_Returns400(string? ownerEmail)
+    {
+        var response = await _client.SendCreateAccountAsync(new CreateAccountRequest("Sin dueño", null, ownerEmail));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task CreateAccount_WithOwnerEmailAlreadyUsed_Returns409AndCreatesNothing()
+    {
+        var email = TestApi.UniqueEmail("repetido");
+        var first = await _client.SendCreateAccountAsync(new CreateAccountRequest("Primera", null, email));
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+
+        var second = await _client.SendCreateAccountAsync(new CreateAccountRequest("Segunda repetida", null, email.ToUpperInvariant()));
+
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        await using var connection = new NpgsqlConnection(factory.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("SELECT count(*) FROM accounts WHERE name = 'Segunda repetida'", connection);
+        Assert.Equal(0L, (long)(await command.ExecuteScalarAsync())!);
+    }
+
+    [Fact]
     public async Task Api_WithoutKey_Returns401()
     {
         var response = await _client.GetAsync("/api/me");
