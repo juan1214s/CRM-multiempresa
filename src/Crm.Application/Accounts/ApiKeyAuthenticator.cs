@@ -1,3 +1,4 @@
+
 namespace Crm.Application;
 
 public sealed class ApiKeyAuthenticator(IApiKeyRepository apiKeys, IApiKeyHasher hasher, IUnitOfWork unitOfWork)
