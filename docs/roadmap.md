@@ -34,7 +34,7 @@ Pendiente:
 - `author` en las notas y `assignedTo` en las tareas pasan a ser el usuario autenticado en lugar de texto libre.
 - Envío de invitaciones y "olvidé mi contraseña" por correo (por ejemplo con SES).
 - Segundo factor (TOTP) para los admins.
-- Límite de intentos por IP en `/auth/login`. Necesita antes `UseForwardedHeaders`: detrás del balanceador, todas las peticiones llegan con la IP del balanceador y un límite por IP bloquearía a todos a la vez.
+- Límite de intentos por IP en `/auth/login` (hoy el límite es por email: frena a quien ataca una cuenta, no a quien prueba muchos emails desde la misma IP). Necesita antes `UseForwardedHeaders`: detrás del balanceador, todas las peticiones llegan con la IP del balanceador y un límite por IP bloquearía a todos a la vez.
 
 ## 5. Operación
 

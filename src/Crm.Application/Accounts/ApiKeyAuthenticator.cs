@@ -1,3 +1,4 @@
+
 namespace Crm.Application;
 
 public sealed record ApiKeyIdentity(long AccountId, bool ReadOnly);

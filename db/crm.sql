@@ -24,13 +24,23 @@ CREATE TABLE users (
   active                boolean      NOT NULL DEFAULT true,
   invitation_token_hash varchar(64)  UNIQUE,                       -- SHA-256 hex del token de un solo uso
   invitation_expires_at timestamptz,
-  failed_login_count    int          NOT NULL DEFAULT 0,
-  locked_until          timestamptz,
   last_login_at         timestamptz,
   session_version       int          NOT NULL DEFAULT 0,           -- al subir, invalida las sesiones abiertas
   created_at            timestamptz  NOT NULL DEFAULT now()
 );
 CREATE INDEX ix_users_account ON users(account_id);
+
+-- Intentos de login por email, exista o no el usuario: así el bloqueo se comporta igual para
+-- todos y no revela qué emails tienen cuenta. Sin FK a users a propósito.
+-- Se escribe con un INSERT ... ON CONFLICT atómico que cuenta el intento antes de verificar
+-- la contraseña: las peticiones simultáneas no pueden colarse antes del bloqueo.
+CREATE TABLE login_attempts (
+  email         varchar(320) PRIMARY KEY,                       -- en minúsculas
+  attempt_count int          NOT NULL DEFAULT 0,                -- intentos sin un login correcto desde el último reinicio
+  locked_until  timestamptz,
+  updated_at    timestamptz  NOT NULL
+);
+CREATE INDEX ix_login_attempts_updated ON login_attempts(updated_at);   -- limpieza de filas viejas
 
 CREATE TABLE api_keys (
   id                 bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

@@ -7,6 +7,7 @@ namespace Crm.Application;
 public sealed class UserService(
     IAccountRepository accounts,
     IUserRepository users,
+    ILoginAttemptRepository loginAttempts,
     IApiKeyHasher hasher,
     IUnitOfWork unitOfWork,
     ICurrentAccount currentAccount,
@@ -59,6 +60,8 @@ public sealed class UserService(
 
         user.ReissueInvitation(token.Hash, clock.GetUtcNow());
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Restablecer el acceso también quita el bloqueo por intentos fallidos.
+        await loginAttempts.ResetAsync(user.Email, cancellationToken);
         return Invitations.ToResponse(user, token);
     }
 

@@ -34,8 +34,8 @@ Ninguna: es la ruta que la crea.
 
 | Campo | Tipo | Obligatorio | Límites |
 |---|---|---|---|
-| `email` | string | sí | No distingue mayúsculas ni espacios a los lados. |
-| `password` | string | sí | |
+| `email` | string | sí | Formato de email. No distingue mayúsculas ni espacios a los lados. |
+| `password` | string | sí | No vacía, máximo 128 caracteres. |
 
 ### Respuesta de éxito: 200 OK
 
@@ -54,7 +54,9 @@ Deja la cookie `crm_session` (HttpOnly, SameSite=Strict, Secure fuera de Desarro
 
 | Código | Cuándo |
 |---|---|
-| 401 | Email desconocido, contraseña incorrecta, usuario desactivado, invitación sin aceptar o usuario bloqueado. Siempre el mismo mensaje. |
+| 400 | Falta el email o no tiene formato válido, o la contraseña está vacía o supera 128 caracteres. No cuenta como intento. |
+| 401 | Email desconocido, contraseña incorrecta, usuario desactivado o invitación sin aceptar. Siempre el mismo mensaje. |
+| 429 | El email agotó sus intentos (tenga cuenta o no). El encabezado `Retry-After` dice en cuántos segundos vence el bloqueo. Siempre el mismo mensaje. |
 
 ### Ejemplo
 
@@ -66,7 +68,9 @@ curl -i -c cookies.txt -X POST http://localhost:5207/auth/login \
 
 ### Por qué es así
 - **Un solo 401 para todo.** Si la respuesta dijera "ese email no existe", serviría para averiguar quién tiene cuenta. Cuando el email no existe, igual se verifica la contraseña contra un hash de relleno, para que la respuesta tarde lo mismo.
-- **Bloqueo de 15 minutos tras 5 fallos seguidos.** Frena a quien prueba contraseñas contra un email concreto. Mientras dura, ni la contraseña correcta entra, y los intentos no alargan el bloqueo.
+- **400 para peticiones mal formadas.** Un email sin formato o una contraseña vacía no dicen nada de la base, así que se pueden explicar. Tampoco cuentan como intento.
+- **Bloqueo de 15 minutos tras 5 intentos sin éxito, por email y no por usuario.** Frena a quien prueba contraseñas contra un email concreto. Se aplica igual a emails sin cuenta: si solo se bloquearan los que existen, provocar el 429 serviría para averiguar quién tiene cuenta. Mientras dura, ni la contraseña correcta entra, y los intentos no alargan el bloqueo (si no, bastaría un intento cada pocos minutos para dejar fuera a alguien para siempre). Un login correcto, aceptar una invitación o que un admin restablezca el acceso borran el contador.
+- **El intento se cuenta antes de verificar la contraseña**, en un solo `INSERT ... ON CONFLICT` atómico (tabla `login_attempts`). Si se contara después, cien peticiones simultáneas leerían "0 intentos" a la vez y verificarían cien contraseñas. Así, como mucho 5 llegan a verificarse.
 - **Cookie y no un token en el navegador.** Un token guardado en `localStorage` lo puede leer cualquier script de la página; una cookie HttpOnly no. `SameSite=Strict` hace que el navegador no la envíe en peticiones que nacen en otro sitio, lo que frena CSRF. Ver [decisiones](../decisiones.md).
 
 ---

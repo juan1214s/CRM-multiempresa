@@ -14,10 +14,15 @@ public static class AuthEndpoints
             .WithSummary("Inicia sesión con email y contraseña.")
             .WithDescription(
                 "Si las credenciales son correctas, responde con la empresa y el usuario, y deja la cookie de sesión crm_session " +
-                "(HttpOnly, SameSite=Strict, 8 horas renovables con el uso). Cualquier fallo responde el mismo 401, sin decir si el email existe. " +
-                $"Tras {Crm.Domain.User.MaxFailedLogins} intentos fallidos seguidos el usuario queda bloqueado 15 minutos. No levanta eventos.")
+                "(HttpOnly, SameSite=Strict, 8 horas renovables con el uso). Responde 400 si falta el email, no tiene formato válido " +
+                $"o la contraseña está vacía o supera {Crm.Domain.User.PasswordMaxLength} caracteres. Cualquier fallo de credenciales responde el mismo 401, " +
+                $"sin decir si el email existe. Tras {Crm.Domain.LoginThrottle.MaxAttempts} intentos sin éxito, el email queda bloqueado " +
+                $"{Crm.Domain.LoginThrottle.LockoutDuration.TotalMinutes:0} minutos y responde 429 con el encabezado Retry-After (en segundos), " +
+                "tenga cuenta o no. Los intentos durante el bloqueo no lo alargan. No levanta eventos.")
             .Produces<CurrentAccountResponse>()
-            .ProducesProblem(StatusCodes.Status401Unauthorized);
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         // Con el cast: si no, solo recibe HttpContext y el compilador lo toma como RequestDelegate.
         group.MapPost("/logout", (Func<HttpContext, Task<IResult>>)LogoutAsync)

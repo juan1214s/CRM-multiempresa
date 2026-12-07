@@ -30,7 +30,7 @@ public class UserTests
         Assert.Null(user.PasswordHash);
         Assert.Equal(TokenHash, user.InvitationTokenHash);
         Assert.Equal(Now + User.InvitationLifetime, user.InvitationExpiresAt);
-        Assert.False(user.CanLogIn(Now));
+        Assert.False(user.CanLogIn());
     }
 
     [Theory]
@@ -75,7 +75,7 @@ public class UserTests
         Assert.Equal("hash-de-la-clave", user.PasswordHash);
         Assert.Null(user.InvitationTokenHash);
         Assert.Null(user.InvitationExpiresAt);
-        Assert.True(user.CanLogIn(Now.AddHours(1)));
+        Assert.True(user.CanLogIn());
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public class UserTests
         Assert.Equal(OtherTokenHash, user.InvitationTokenHash);
         Assert.Equal(Now.AddDays(10) + User.InvitationLifetime, user.InvitationExpiresAt);
         Assert.Equal(version + 1, user.SessionVersion);
-        Assert.False(user.CanLogIn(Now.AddDays(10)));
+        Assert.False(user.CanLogIn());
     }
 
     [Fact]
@@ -161,51 +161,45 @@ public class UserTests
         var version = user.SessionVersion;
 
         user.Deactivate();
-        Assert.False(user.CanLogIn(Now));
+        Assert.False(user.CanLogIn());
         Assert.Equal(version + 1, user.SessionVersion);
 
         user.Activate();
-        Assert.True(user.CanLogIn(Now));
+        Assert.True(user.CanLogIn());
     }
 
     [Fact]
-    public void RegisterFailedLogin_LocksAfterMaxAttemptsAndUnlocksAfterDuration()
+    public void RegisterLogin_RecordsTime()
     {
         var user = NewActive();
-
-        for (var i = 0; i < User.MaxFailedLogins - 1; i++)
-            user.RegisterFailedLogin(Now);
-        Assert.False(user.IsLockedOut(Now));
-
-        user.RegisterFailedLogin(Now);
-        Assert.True(user.IsLockedOut(Now));
-        Assert.False(user.CanLogIn(Now));
-        Assert.False(user.IsLockedOut(Now + User.LockoutDuration));
-        Assert.True(user.CanLogIn(Now + User.LockoutDuration));
-    }
-
-    [Fact]
-    public void RegisterFailedLogin_WhileLockedDoesNotExtendTheLock()
-    {
-        var user = NewActive();
-        for (var i = 0; i < User.MaxFailedLogins; i++)
-            user.RegisterFailedLogin(Now);
-        var lockedUntil = user.LockedUntil;
-
-        user.RegisterFailedLogin(Now.AddMinutes(5));
-
-        Assert.Equal(lockedUntil, user.LockedUntil);
-    }
-
-    [Fact]
-    public void RegisterLogin_ResetsFailuresAndRecordsTime()
-    {
-        var user = NewActive();
-        user.RegisterFailedLogin(Now);
 
         user.RegisterLogin(Now.AddMinutes(1));
 
-        Assert.Equal(0, user.FailedLoginCount);
         Assert.Equal(Now.AddMinutes(1), user.LastLoginAt);
+    }
+
+    [Fact]
+    public void NormalizeEmail_TrimsAndLowercases()
+    {
+        Assert.Equal("ana@correo.com", User.NormalizeEmail("  Ana@Correo.COM "));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    [InlineData("sin-arroba")]
+    public void NormalizeEmail_RejectsMissingOrMalformedEmail(string? email)
+    {
+        Assert.Throws<DomainException>(() => User.NormalizeEmail(email));
+    }
+
+    [Fact]
+    public void EnsureLoginPassword_RejectsEmptyAndTooLongButNotShort()
+    {
+        Assert.Throws<DomainException>(() => User.EnsureLoginPassword(null));
+        Assert.Throws<DomainException>(() => User.EnsureLoginPassword(""));
+        Assert.Throws<DomainException>(() => User.EnsureLoginPassword(new string('x', User.PasswordMaxLength + 1)));
+        User.EnsureLoginPassword("corta");
+        User.EnsureLoginPassword(new string('x', User.PasswordMaxLength));
     }
 }

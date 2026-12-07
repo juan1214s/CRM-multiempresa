@@ -166,7 +166,7 @@ GROUP BY o.customer_id
 
 **Por qué.** Escribir un hash de contraseñas propio es la forma más segura de equivocarse. El de Identity está auditado y guarda su versión dentro del hash, así que se puede subir el costo más adelante sin invalidar los existentes. El resto de Identity trae un esquema de tablas y una forma de trabajar que no encajan con el SQL escrito a mano ni con los usuarios por empresa.
 
-**Reglas.** Mínimo 12 caracteres y máximo 128, sin exigir mayúsculas ni símbolos (NIST 800-63B). Tras 5 fallos seguidos, el usuario queda bloqueado 15 minutos. El login responde el mismo 401 para todo y verifica contra un hash de relleno cuando el email no existe, para no revelar qué emails tienen cuenta.
+**Reglas.** Mínimo 12 caracteres y máximo 128, sin exigir mayúsculas ni símbolos (NIST 800-63B). Tras 5 intentos sin éxito, el email queda bloqueado 15 minutos y el login responde 429 con `Retry-After`, tenga cuenta o no. El contador vive en `login_attempts` por email, se incrementa con un `INSERT ... ON CONFLICT` atómico antes de verificar la contraseña (para que las peticiones simultáneas no se cuelen) y es la única consulta del proyecto en SQL directo: EF no tiene un equivalente atómico. Los demás fallos de credenciales responden el mismo 401, que verifica contra un hash de relleno cuando el email no existe, para no revelar qué emails tienen cuenta ni por el mensaje ni por el tiempo de respuesta.
 
 ---
 
