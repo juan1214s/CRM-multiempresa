@@ -133,6 +133,7 @@ curl -i -c cookies.txt -X POST http://localhost:5207/auth/accept-invitation \
 - **En la base solo está el SHA-256 del token.** Es azar de 256 bits, como una API key, así que un hash rápido basta. Quien robe la base no puede usar invitaciones pendientes.
 - **Solo longitud mínima.** Las reglas de composición ("una mayúscula y un símbolo") empujan a contraseñas como `Clave2026!`. Pedir 12 caracteres favorece frases largas, que es lo que recomienda NIST 800-63B.
 - **La contraseña se valida antes de buscar el token.** Si la contraseña es corta, el token sigue sirviendo para el siguiente intento.
+- **Borra los intentos fallidos de login del email.** Una contraseña recién fijada empieza sin intentos acumulados. Esta ruta no tiene el límite de intentos del login: el token ya es secreto de 256 bits.
 
 ---
 
@@ -289,4 +290,5 @@ Igual que `POST /api/users`.
 
 ### Por qué es así
 - **Anula la contraseña y cierra sus sesiones.** Si alguien la olvidó, o se sospecha que otra persona la conoce, la anterior no debe seguir sirviendo. Hasta que acepte el nuevo token, la persona no puede entrar.
+- **Quita el bloqueo por intentos fallidos.** Borra la fila del email en `login_attempts`, así la persona no tiene que esperar los 15 minutos después de que el admin le restablece el acceso.
 - **Lo hace un admin y no un "olvidé mi contraseña" por correo.** No hay envío de correos. Cuando lo haya, este mismo token podrá viajar en un enlace.
