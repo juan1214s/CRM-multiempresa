@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
 using Crm.Application;
@@ -93,12 +94,14 @@ public class AccountIsolationTests(CrmApiFactory factory) : IAsyncLifetime
     // Una empresa con al menos una fila en cada tabla con cuenta.
     private async Task<long> SeedAccountAsync(string name)
     {
-        var account = await factory.CreateClient().CreateAccountAsync(name);
+        var (session, account) = await factory.NewAdminSessionAsync(name);
         var api = factory.ForAccount(account.ApiKey);
 
-        // Primero la suscripción, para que los eventos siguientes creen entregas.
-        await api.PostAsJsonAsync("/api/webhooks/subscriptions",
+        // Primero la suscripción, para que los eventos siguientes creen entregas. Solo un admin
+        // con sesión puede suscribir; se comprueba para que un 403 no deje la semilla sin entregas.
+        var subscribed = await session.PostAsJsonAsync("/api/webhooks/subscriptions",
             new CreateSubscriptionRequest("https://tienda.ejemplo.com/hooks", ["*"]));
+        Assert.Equal(HttpStatusCode.Created, subscribed.StatusCode);
 
         var customerResponse = await api.PostAsJsonAsync("/api/customers", new CreateCustomerRequest(TestApi.UniqueEmail()));
         var customerId = (await customerResponse.Content.ReadFromJsonAsync<CustomerDetailResponse>())!.Id;
