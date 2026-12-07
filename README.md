@@ -27,7 +27,7 @@ Sin MediatR, AutoMapper ni FluentValidation: menos piezas que entender y explica
 Necesitas el SDK de .NET 10 (o uno más nuevo) y Docker.
 
 ```bash
-docker compose up -d          # Postgres 16 en el puerto 5433, con las 15 tablas de db/crm.sql
+docker compose up -d          # Postgres 16 en el puerto 5433, con las 16 tablas de db/crm.sql
 dotnet build
 dotnet test                   # usa su propio Postgres con Testcontainers
 dotnet run --project src/Crm.Api --urls http://localhost:5207
@@ -35,13 +35,17 @@ dotnet run --project src/Crm.Api --urls http://localhost:5207
 
 Swagger queda en http://localhost:5207/swagger (solo en Desarrollo). Para probar las rutas de `/api`, pulsa **Authorize** y pega la API key, o inicia sesión con `POST /auth/login`: la cookie queda en el navegador y Swagger la envía sola.
 
+`GET /health` responde `200 {"status":"ok"}` si el proceso está vivo. No exige API key ni sesión, para que un balanceador o Docker puedan consultarlo, y no revisa la base: solo dice que la API responde.
+
 ### Configuración
 
 | Clave | Dónde | Valor por defecto |
 |---|---|---|
 | `ConnectionStrings:Crm` | `appsettings.Development.json` | El Postgres de `docker-compose.yml` (puerto 5433). |
 | `Admin:Key` | `appsettings.Development.json` | `dev-admin-key-solo-local`. Vacía en `appsettings.json`: fuera de Desarrollo el alta de empresas responde 503 hasta que se configure. |
-| `Webhooks:DispatcherEnabled` | `appsettings.json` | `false`. |
+| `Webhooks:DispatcherEnabled` | `appsettings.json` | `false`. Con el sender de relleno, encenderlo solo gastaría intentos y llevaría las entregas a `failed` sin enviar nada. |
+| `Webhooks:PollIntervalSeconds` | `appsettings.json` | `30`. Cada cuántos segundos busca entregas pendientes el despachador (mínimo 1). |
+| `Webhooks:BatchSize` | `appsettings.json` | `50`. Cuántas entregas procesa en cada vuelta. |
 
 Para usar otra base sin tocar archivos del repositorio:
 
