@@ -55,7 +55,7 @@ sequenceDiagram
 2. **El endpoint** solo traduce HTTP: recibe el DTO, llama al servicio y elige el código de respuesta. No tiene lógica de negocio.
 3. **El servicio** carga el aggregate con el repositorio, llama a sus métodos y guarda con `IUnitOfWork`. Nunca escribe eventos: los levanta el dominio y los recoge el DbContext.
 4. **El dominio** valida. Si una regla no se cumple lanza `DomainException`.
-5. **`ApiExceptionHandler`** convierte las excepciones en respuestas con un solo formato `{ title, status }`: `DomainException` → 400, `NotFoundException` → 404, `ConflictException` → 409, cualquier otra → 500 con mensaje genérico y el detalle en el log.
+5. **`ApiExceptionHandler`** convierte las excepciones en respuestas con un solo formato `{ title, status }`: `DomainException` → 400, `NotFoundException` → 404, `ConflictException` → 409, `TooManyAttemptsException` → 429 con el encabezado `Retry-After`, cualquier otra → 500 con mensaje genérico y el detalle en el log.
 
 ---
 
@@ -79,7 +79,7 @@ Las rutas de `/auth` (login, logout, aceptar invitación) están fuera de `/api`
 
 ## Aislamiento entre empresas
 
-- Toda entidad que pertenece a una empresa implementa `IAccountScoped`. `CrmDbContext` recorre el modelo y le aplica un filtro global con nombre: `AccountId == CurrentAccountId`. Las tablas sin `account_id` (`customer_tags`, `webhook_deliveries`) se filtran a través de la entidad de la que dependen.
+- Toda entidad que pertenece a una empresa implementa `IAccountScoped`. `CrmDbContext` recorre el modelo y le aplica un filtro global con nombre: `AccountId == CurrentAccountId`. Las tablas sin `account_id` (`customer_tags`, `webhook_deliveries`) se filtran a través de la entidad de la que dependen. `login_attempts` es global a propósito: cuenta intentos por email antes de saber a qué empresa pertenece (o si existe), no es una entidad de EF y solo se escribe con SQL directo desde `LoginAttemptRepository`.
 - `CurrentAccountId` es una propiedad del contexto, no un valor capturado al construir el modelo: EF la evalúa en cada consulta. Si nadie se autenticó vale 0 y no se ve nada.
 - `Customer` tiene además un segundo filtro con nombre, `DeletedAt == null`, para el borrado lógico.
 - `IgnoreQueryFilters()` solo se usa donde todavía no hay cuenta o no debe haberla, siempre a propósito: la búsqueda de la API key, las búsquedas de usuario que averiguan la cuenta (login, invitación, validar la sesión), la comprobación de que un email no exista en ninguna empresa y el despachador de webhooks (es un proceso del sistema).
