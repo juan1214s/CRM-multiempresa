@@ -107,6 +107,10 @@ public sealed record CustomerDetailResponse(
 /// <param name="FirstName">Nombre.</param>
 /// <param name="LastName">Apellido.</param>
 /// <param name="Status">"active" o "blocked".</param>
+/// <param name="OrdersCount">Cantidad de órdenes registradas, en cualquier estado. Ejemplo: 7.</param>
+/// <param name="TotalSpent">Suma de las órdenes paid, shipped y delivered, igual que en la ficha. Ejemplo: 2480000.00.</param>
+/// <param name="LastOrderAt">Fecha de la compra más reciente en UTC; null si no tiene órdenes.</param>
 /// <param name="CreatedAt">Fecha de alta en UTC.</param>
 public sealed record CustomerSummaryResponse(
-    long Id, string Email, string? FirstName, string? LastName, string Status, DateTimeOffset CreatedAt);
+    long Id, string Email, string? FirstName, string? LastName, string Status,
+    int OrdersCount, decimal TotalSpent, DateTimeOffset? LastOrderAt, DateTimeOffset CreatedAt);

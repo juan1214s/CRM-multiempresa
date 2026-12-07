@@ -106,7 +106,11 @@ Todos los filtros son opcionales y se combinan con Y.
 ```json
 {
   "items": [
-    { "id": 2, "email": "luis@correo.com", "firstName": null, "lastName": null, "status": "active", "createdAt": "2026-12-02T00:50:00+00:00" }
+    {
+      "id": 2, "email": "luis@correo.com", "firstName": null, "lastName": null, "status": "active",
+      "ordersCount": 3, "totalSpent": 241524.00, "lastOrderAt": "2026-12-03T15:20:00+00:00",
+      "createdAt": "2026-12-02T00:50:00+00:00"
+    }
   ],
   "page": 1,
   "pageSize": 20,
@@ -141,6 +145,7 @@ curl -s "http://localhost:5207/api/customers?tag=vip&trackingKey=utm_source&trac
 - **Recorto `pageSize` en vez de rechazarlo.** El límite de 100 protege a la base; pedir 500 no es un error de quien llama, así que le devuelvo 100 y lo indico en `pageSize`.
 - **Ordeno por fecha y luego por Id.** Si dos clientes se crean en el mismo instante, el Id desempata. Así un cliente no salta de una página a otra entre dos consultas.
 - **Devuelvo `total`.** Le permite a una interfaz mostrar "página 2 de 7" sin pedir todo.
+- **Cada cliente trae su resumen de compras.** `ordersCount`, `totalSpent` y `lastOrderAt` se calculan igual que en la ficha (`totalSpent` solo suma `paid`, `shipped` y `delivered`). Para toda la página es una sola consulta agrupada por cliente, no una por cliente: una página de 100 cuesta lo mismo que una de 1. Así una interfaz puede mostrar el gasto en el listado sin abrir cada ficha.
 
 ---
 

@@ -32,8 +32,15 @@ public sealed class CustomerService(
     {
         var paging = Paging.From(search.Page, search.PageSize);
         var (items, total) = await customers.ListAsync(BuildFilter(search), paging, cancellationToken);
+        var summaries = await orders.GetCustomerSummariesAsync(items.Select(c => c.Id).ToList(), cancellationToken);
         return new PagedResult<CustomerSummaryResponse>(
-            items.Select(c => new CustomerSummaryResponse(c.Id, c.Email, c.FirstName, c.LastName, EnumText.ToText(c.Status), c.CreatedAt)).ToList(),
+            items.Select(c =>
+            {
+                var s = summaries[c.Id];
+                return new CustomerSummaryResponse(
+                    c.Id, c.Email, c.FirstName, c.LastName, EnumText.ToText(c.Status),
+                    s.OrdersCount, s.TotalSpent, s.LastOrderAt, c.CreatedAt);
+            }).ToList(),
             paging.Page, paging.PageSize, total);
     }
 

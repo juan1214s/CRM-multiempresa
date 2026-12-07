@@ -154,6 +154,32 @@ public class OrderApiTests(CrmApiFactory factory)
     }
 
     [Fact]
+    public async Task CustomerList_CarriesEachCustomersSummary_LikeTheDetail()
+    {
+        var api = await factory.NewAccountClientAsync();
+        var buyer = await CreateCustomerAsync(api);
+        var noOrders = await CreateCustomerAsync(api);
+        await RegisterAsync(api, buyer, "L-PAID", "paid", 100m, DateTimeOffset.Parse("2026-11-01T00:00:00Z"));
+        await RegisterAsync(api, buyer, "L-REFUNDED", "refunded", 2000m, DateTimeOffset.Parse("2026-11-03T00:00:00Z"));
+
+        // Otra empresa con órdenes: no debe sumar nada a los resúmenes de esta.
+        var other = await factory.NewAccountClientAsync("Otra empresa");
+        await RegisterAsync(other, await CreateCustomerAsync(other), "L-AJENA", "paid", 999m, DateTimeOffset.Parse("2026-11-02T00:00:00Z"));
+
+        var list = (await api.GetFromJsonAsync<PagedResult<CustomerSummaryResponse>>("/api/customers"))!;
+
+        var withOrders = Assert.Single(list.Items, c => c.Id == buyer);
+        Assert.Equal(2, withOrders.OrdersCount);
+        Assert.Equal(100m, withOrders.TotalSpent);
+        Assert.Equal(DateTimeOffset.Parse("2026-11-03T00:00:00Z"), withOrders.LastOrderAt);
+
+        var empty = Assert.Single(list.Items, c => c.Id == noOrders);
+        Assert.Equal(0, empty.OrdersCount);
+        Assert.Equal(0m, empty.TotalSpent);
+        Assert.Null(empty.LastOrderAt);
+    }
+
+    [Fact]
     public async Task MinSpent_ReturnsOnlyCustomersAboveThreshold()
     {
         var api = await factory.NewAccountClientAsync();
