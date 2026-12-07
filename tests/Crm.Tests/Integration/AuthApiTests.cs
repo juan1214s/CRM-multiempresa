@@ -101,7 +101,7 @@ public class AuthApiTests(CrmApiFactory factory)
         var (_, account) = await factory.NewAdminSessionAsync("Login fallido");
         var client = factory.CreateClient();
 
-        var wrongPassword = await client.PostAsJsonAsync("/auth/login", new LoginRequest(account.OwnerInvitation.Email, "no es la clave correcta"));
+        var wrongPassword = await client.PostAsJsonAsync("/auth/login", new LoginRequest(account.OwnerInvitation.Email, WrongPassword));
         var unknownEmail = await client.PostAsJsonAsync("/auth/login", new LoginRequest(TestApi.UniqueEmail("nadie"), TestApi.Password));
 
         Assert.Equal(HttpStatusCode.Unauthorized, wrongPassword.StatusCode);
@@ -122,21 +122,167 @@ public class AuthApiTests(CrmApiFactory factory)
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    private const string WrongPassword = "no es la clave correcta";
+
+    private static Task<HttpResponseMessage> PostLoginAsync(HttpClient client, string? email, string? password) =>
+        client.PostAsJsonAsync("/auth/login", new LoginRequest(email, password));
+
+    // Agota los intentos del email con contraseñas incorrectas: todos responden 401.
+    private static async Task UseUpAttemptsAsync(HttpClient client, string email)
+    {
+        for (var i = 0; i < LoginThrottle.MaxAttempts; i++)
+            Assert.Equal(HttpStatusCode.Unauthorized, (await PostLoginAsync(client, email, WrongPassword)).StatusCode);
+    }
+
+    private static void AssertRetryAfter(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        var seconds = response.Headers.RetryAfter?.Delta?.TotalSeconds;
+        Assert.NotNull(seconds);
+        Assert.InRange(seconds.Value, 1, LoginThrottle.LockoutDuration.TotalSeconds);
+    }
+
+    [Theory]
+    [InlineData(null, TestApi.Password)]
+    [InlineData("", TestApi.Password)]
+    [InlineData("   ", TestApi.Password)]
+    [InlineData("sin-arroba", TestApi.Password)]
+    [InlineData("ana@correo.com", null)]
+    [InlineData("ana@correo.com", "")]
+    public async Task Login_WithMissingOrMalformedInput_Returns400(string? email, string? password)
+    {
+        var response = await PostLoginAsync(factory.CreateClient(), email, password);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_WithPasswordLongerThanTheMaximum_Returns400()
+    {
+        var response = await PostLoginAsync(factory.CreateClient(), TestApi.UniqueEmail("larga"), new string('x', User.PasswordMaxLength + 1));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_InvalidRequestsDoNotUseUpAttempts()
+    {
+        var (_, account) = await factory.NewAdminSessionAsync("Login con peticiones inválidas");
+        var email = account.OwnerInvitation.Email;
+        var client = factory.CreateClient();
+
+        for (var i = 0; i <= LoginThrottle.MaxAttempts; i++)
+            Assert.Equal(HttpStatusCode.BadRequest, (await PostLoginAsync(client, email, "")).StatusCode);
+
+        await factory.LoginAsync(email);
+    }
+
     [Fact]
     public async Task Login_LocksAfterRepeatedFailuresEvenWithTheRightPassword_UntilTheLockExpires()
     {
         var (_, account) = await factory.NewAdminSessionAsync("Login bloqueado");
         var email = account.OwnerInvitation.Email;
         var client = factory.CreateClient();
+        await UseUpAttemptsAsync(client, email);
 
-        for (var i = 0; i < User.MaxFailedLogins; i++)
-            await client.PostAsJsonAsync("/auth/login", new LoginRequest(email, "no es la clave correcta"));
+        AssertRetryAfter(await PostLoginAsync(client, email, TestApi.Password));
+        AssertRetryAfter(await PostLoginAsync(client, email, TestApi.Password));
 
-        var whileLocked = await client.PostAsJsonAsync("/auth/login", new LoginRequest(email, TestApi.Password));
-        Assert.Equal(HttpStatusCode.Unauthorized, whileLocked.StatusCode);
-
-        await factory.ExecuteSqlAsync("UPDATE users SET locked_until = now() - interval '1 second' WHERE id = @id", account.OwnerInvitation.UserId);
+        await factory.ExecuteSqlForEmailAsync("UPDATE login_attempts SET locked_until = now() - interval '1 second' WHERE email = @email", email);
         await factory.LoginAsync(email);
+    }
+
+    [Fact]
+    public async Task Login_AttemptsDuringTheLockDoNotExtendIt()
+    {
+        var email = TestApi.UniqueEmail("sin-alargar");
+        var client = factory.CreateClient();
+        await UseUpAttemptsAsync(client, email);
+        AssertRetryAfter(await PostLoginAsync(client, email, WrongPassword));
+        var lockedUntil = await factory.ScalarForEmailAsync<DateTime>("SELECT locked_until FROM login_attempts WHERE email = @email", email);
+
+        AssertRetryAfter(await PostLoginAsync(client, email, WrongPassword));
+
+        Assert.Equal(lockedUntil, await factory.ScalarForEmailAsync<DateTime>("SELECT locked_until FROM login_attempts WHERE email = @email", email));
+    }
+
+    [Fact]
+    public async Task Login_UnknownEmailIsLockedExactlyLikeAnExistingOne()
+    {
+        var (_, account) = await factory.NewAdminSessionAsync("Bloqueo uniforme");
+        var existing = account.OwnerInvitation.Email;
+        var unknown = TestApi.UniqueEmail("nadie");
+        var client = factory.CreateClient();
+
+        await UseUpAttemptsAsync(client, existing);
+        await UseUpAttemptsAsync(client, unknown);
+        var existingLocked = await PostLoginAsync(client, existing, WrongPassword);
+        var unknownLocked = await PostLoginAsync(client, unknown, WrongPassword);
+
+        AssertRetryAfter(existingLocked);
+        AssertRetryAfter(unknownLocked);
+        Assert.Equal(await existingLocked.Content.ReadFromJsonAsync<ProblemBody>(), await unknownLocked.Content.ReadFromJsonAsync<ProblemBody>());
+    }
+
+    [Fact]
+    public async Task Login_UserWithPendingInvitationIsLockedLikeAnyOther()
+    {
+        var account = await factory.CreateClient().CreateAccountAsync("Bloqueo con invitación pendiente");
+        var client = factory.CreateClient();
+
+        await UseUpAttemptsAsync(client, account.OwnerInvitation.Email);
+
+        AssertRetryAfter(await PostLoginAsync(client, account.OwnerInvitation.Email, WrongPassword));
+    }
+
+    [Fact]
+    public async Task Login_SuccessResetsTheAttempts()
+    {
+        var (_, account) = await factory.NewAdminSessionAsync("Login reinicia intentos");
+        var email = account.OwnerInvitation.Email;
+        var client = factory.CreateClient();
+
+        for (var round = 0; round < 2; round++)
+        {
+            for (var i = 0; i < LoginThrottle.MaxAttempts - 1; i++)
+                await PostLoginAsync(client, email, WrongPassword);
+            await factory.LoginAsync(email);
+        }
+
+        Assert.Equal(0L, await factory.ScalarForEmailAsync<long>("SELECT count(*) FROM login_attempts WHERE email = @email", email));
+    }
+
+    [Fact]
+    public async Task Login_SimultaneousAttemptsCannotSlipPastTheLimit()
+    {
+        var (_, account) = await factory.NewAdminSessionAsync("Login en paralelo");
+        var email = account.OwnerInvitation.Email;
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 20)
+            .Select(_ => PostLoginAsync(factory.CreateClient(), email, WrongPassword)));
+
+        Assert.Equal(LoginThrottle.MaxAttempts, responses.Count(r => r.StatusCode == HttpStatusCode.Unauthorized));
+        Assert.Equal(20 - LoginThrottle.MaxAttempts, responses.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests));
+        AssertRetryAfter(await PostLoginAsync(factory.CreateClient(), email, TestApi.Password));
+    }
+
+    [Fact]
+    public async Task ReissueInvitation_RemovesTheLock()
+    {
+        var (admin, _) = await factory.NewAdminSessionAsync("Restablecer quita el bloqueo");
+        var invited = await admin.PostAsJsonAsync("/api/users", new InviteUserRequest(TestApi.UniqueEmail("persona")));
+        var invitation = (await invited.Content.ReadFromJsonAsync<InvitationResponse>())!;
+        await factory.AcceptInvitationAsync(invitation.Token);
+        var client = factory.CreateClient();
+        await UseUpAttemptsAsync(client, invitation.Email);
+        AssertRetryAfter(await PostLoginAsync(client, invitation.Email, TestApi.Password));
+
+        var reissued = await admin.PostAsync($"/api/users/{invitation.UserId}/invitation", null);
+        Assert.Equal(0L, await factory.ScalarForEmailAsync<long>("SELECT count(*) FROM login_attempts WHERE email = @email", invitation.Email));
+        var newInvitation = (await reissued.Content.ReadFromJsonAsync<InvitationResponse>())!;
+        await factory.AcceptInvitationAsync(newInvitation.Token);
+
+        await factory.LoginAsync(invitation.Email);
     }
 
     [Fact]

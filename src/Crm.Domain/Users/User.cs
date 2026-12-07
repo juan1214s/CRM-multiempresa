@@ -8,8 +8,6 @@ public sealed class User : Entity, IAccountScoped
     public const int EmailMaxLength = Text.EmailMaxLength;
     public const int PasswordMinLength = 12;
     public const int PasswordMaxLength = 128;
-    public const int MaxFailedLogins = 5;
-    public static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan InvitationLifetime = TimeSpan.FromHours(72);
 
     private User() { }
@@ -22,8 +20,6 @@ public sealed class User : Entity, IAccountScoped
     public bool Active { get; private set; }
     public string? InvitationTokenHash { get; private set; }
     public DateTimeOffset? InvitationExpiresAt { get; private set; }
-    public int FailedLoginCount { get; private set; }
-    public DateTimeOffset? LockedUntil { get; private set; }
     public DateTimeOffset? LastLoginAt { get; private set; }
 
     // Va dentro de la cookie de sesión. Al cambiarlo, todas las sesiones abiertas del usuario
@@ -51,6 +47,20 @@ public sealed class User : Entity, IAccountScoped
         return user;
     }
 
+    // El login normaliza el email igual que la invitación: si no, "Ana@Correo.com" no encontraría a "ana@correo.com".
+    public static string NormalizeEmail(string? email) => Text.Email(email);
+
+    // En el login solo se rechaza lo que nunca puede ser una contraseña válida: vacía, o más larga
+    // que el máximo (así no se calcula PBKDF2 sobre textos enormes). El mínimo no se exige aquí:
+    // una contraseña corta no revela nada, simplemente no coincide.
+    public static void EnsureLoginPassword(string? password)
+    {
+        if (string.IsNullOrEmpty(password))
+            throw new DomainException("La contraseña es obligatoria.");
+        if (password.Length > PasswordMaxLength)
+            throw new DomainException($"La contraseña admite como máximo {PasswordMaxLength} caracteres.");
+    }
+
     // Se valida aquí y no en el hasher: es una regla del negocio, no del algoritmo.
     // Solo longitud, sin exigir mayúsculas ni símbolos (criterio NIST 800-63B): las reglas de
     // composición empujan a contraseñas cortas y predecibles como "Clave2026!".
@@ -69,7 +79,6 @@ public sealed class User : Entity, IAccountScoped
         SetPasswordHash(passwordHash);
         InvitationTokenHash = null;
         InvitationExpiresAt = null;
-        ClearLockout();
     }
 
     // Sirve para reenviar una invitación vencida y también como "restablecer contraseña"
@@ -82,7 +91,6 @@ public sealed class User : Entity, IAccountScoped
 
         PasswordHash = null;
         SetInvitation(invitationTokenHash, now);
-        ClearLockout();
         SessionVersion++;
     }
 
@@ -112,30 +120,11 @@ public sealed class User : Entity, IAccountScoped
 
     public void Activate() => Active = true;
 
-    public bool IsLockedOut(DateTimeOffset now) => LockedUntil > now;
+    // El bloqueo por intentos fallidos no vive aquí sino en login_attempts, por email:
+    // así se aplica igual a emails que no tienen cuenta (ver LoginThrottle).
+    public bool CanLogIn() => Active && !InvitationPending;
 
-    public bool CanLogIn(DateTimeOffset now) => Active && !InvitationPending && !IsLockedOut(now);
-
-    // Tras varios fallos seguidos la cuenta se bloquea un rato: frena a quien prueba contraseñas
-    // contra un email concreto. Al bloquear se reinicia el contador para el siguiente ciclo.
-    public void RegisterFailedLogin(DateTimeOffset now)
-    {
-        if (IsLockedOut(now))
-            return;
-
-        FailedLoginCount++;
-        if (FailedLoginCount >= MaxFailedLogins)
-        {
-            LockedUntil = now + LockoutDuration;
-            FailedLoginCount = 0;
-        }
-    }
-
-    public void RegisterLogin(DateTimeOffset now)
-    {
-        ClearLockout();
-        LastLoginAt = now;
-    }
+    public void RegisterLogin(DateTimeOffset now) => LastLoginAt = now;
 
     private void SetInvitation(string invitationTokenHash, DateTimeOffset now)
     {
@@ -150,11 +139,5 @@ public sealed class User : Entity, IAccountScoped
         if (string.IsNullOrWhiteSpace(passwordHash))
             throw new DomainException("El hash de la contraseña es obligatorio.");
         PasswordHash = passwordHash;
-    }
-
-    private void ClearLockout()
-    {
-        FailedLoginCount = 0;
-        LockedUntil = null;
     }
 }

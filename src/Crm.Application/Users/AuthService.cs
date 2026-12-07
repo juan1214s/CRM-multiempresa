@@ -4,6 +4,7 @@ namespace Crm.Application;
 
 public sealed class AuthService(
     IUserRepository users,
+    ILoginAttemptRepository loginAttempts,
     IPasswordHasher passwordHasher,
     IApiKeyHasher tokenHasher,
     IUnitOfWork unitOfWork,
@@ -14,30 +15,37 @@ public sealed class AuthService(
     // que con un email real: si no, midiendo el tiempo se podría saber qué emails tienen cuenta.
     private static string? _dummyHash;
 
-    // Un solo null para todos los fallos (email desconocido, contraseña errónea, bloqueado,
-    // desactivado, invitación pendiente): distinguirlos daría pistas a quien prueba credenciales.
+    // Tres salidas:
+    // - DomainException (400) si la petición está mal formada: eso no revela nada de la base;
+    // - TooManyAttemptsException (429) si el email agotó sus intentos, exista o no;
+    // - null (401) para todo lo demás (email desconocido, contraseña errónea, desactivado,
+    //   invitación pendiente): distinguirlos daría pistas a quien prueba credenciales.
     public async Task<LoginResult?> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
-        var password = request.Password ?? "";
-        var email = request.Email?.Trim().ToLowerInvariant() ?? "";
-        var user = email.Length == 0 ? null : await users.FindByEmailAsync(email, cancellationToken);
+        var email = User.NormalizeEmail(request.Email);
+        User.EnsureLoginPassword(request.Password);
+        var password = request.Password!;
         var now = clock.GetUtcNow();
 
-        if (user is null || !user.CanLogIn(now))
+        // Se cuenta antes de buscar al usuario y de verificar: así el bloqueo es igual para
+        // emails con y sin cuenta, y los intentos simultáneos no se cuelan.
+        var lockedUntil = await loginAttempts.RegisterAttemptAsync(email, now, cancellationToken);
+        if (lockedUntil is not null)
+            throw new TooManyAttemptsException(lockedUntil.Value);
+
+        var user = await users.FindByEmailAsync(email, cancellationToken);
+        if (user is null || !user.CanLogIn())
         {
             passwordHasher.Verify(_dummyHash ??= passwordHasher.Hash("contraseña de relleno"), password);
             return null;
         }
 
         if (!passwordHasher.Verify(user.PasswordHash!, password))
-        {
-            user.RegisterFailedLogin(now);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
             return null;
-        }
 
         user.RegisterLogin(now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await loginAttempts.ResetAsync(email, cancellationToken);
         return ToResult(user);
     }
 
@@ -54,6 +62,8 @@ public sealed class AuthService(
         user.AcceptInvitation(passwordHasher.Hash(request.Password!), now);
         user.RegisterLogin(now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Una contraseña recién fijada empieza sin intentos fallidos acumulados.
+        await loginAttempts.ResetAsync(user.Email, cancellationToken);
         return ToResult(user);
     }
 

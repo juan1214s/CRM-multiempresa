@@ -24,8 +24,6 @@ CREATE TABLE users (
   active                boolean      NOT NULL DEFAULT true,
   invitation_token_hash varchar(64)  UNIQUE,                       -- SHA-256 hex del token de un solo uso
   invitation_expires_at timestamptz,
-  failed_login_count    int          NOT NULL DEFAULT 0,
-  locked_until          timestamptz,
   last_login_at         timestamptz,
   session_version       int          NOT NULL DEFAULT 0,           -- al subir, invalida las sesiones abiertas
   created_at            timestamptz  NOT NULL DEFAULT now()

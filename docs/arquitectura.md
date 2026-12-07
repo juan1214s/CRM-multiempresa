@@ -144,6 +144,6 @@ flowchart TD
 | `CrmTask` | — | Se crea, se lista y se completa sin tocar al cliente. |
 | `Order` | `OrderItem` | Los totales dependen de los ítems; un ítem no existe sin su orden. |
 | `Account` | — | Raíz de cada empresa. |
-| `User` | — | Sus reglas (invitación, bloqueo, versión de sesión) solo dependen de él. Que quede al menos un admin lo comprueba el servicio, porque necesita ver a los demás usuarios. |
+| `User` | — | Sus reglas (invitación, versión de sesión) solo dependen de él. El bloqueo por intentos no está aquí sino en `login_attempts`, por email, para aplicarse también a emails sin cuenta. Que quede al menos un admin lo comprueba el servicio, porque necesita ver a los demás usuarios. |
 
 `Tag`, `ApiKey`, `TimelineEvent`, `WebhookSubscription` y `WebhookDelivery` son entidades con su propio ciclo de vida, pero sin eventos de dominio.

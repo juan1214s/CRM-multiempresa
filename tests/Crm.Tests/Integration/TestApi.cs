@@ -66,22 +66,28 @@ internal static class TestApi
     }
 
     // Para preparar estados difíciles de alcanzar por la API (una invitación vencida, un bloqueo que ya pasó).
-    public static async Task ExecuteSqlAsync(this CrmApiFactory factory, string sql, long id)
-    {
-        await using var connection = new NpgsqlConnection(factory.ConnectionString);
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand(sql, connection);
-        command.Parameters.AddWithValue("id", id);
-        await command.ExecuteNonQueryAsync();
-    }
+    // El SQL usa @id para el parámetro.
+    public static Task ExecuteSqlAsync(this CrmApiFactory factory, string sql, long id) =>
+        factory.RunAsync(sql, "id", id, c => c.ExecuteNonQueryAsync());
 
-    public static async Task<T> ScalarAsync<T>(this CrmApiFactory factory, string sql, long id)
+    public static async Task<T> ScalarAsync<T>(this CrmApiFactory factory, string sql, long id) =>
+        (T)(await factory.RunAsync(sql, "id", id, c => c.ExecuteScalarAsync()))!;
+
+    // Igual, para tablas que se buscan por email (login_attempts). El SQL usa @email.
+    public static Task ExecuteSqlForEmailAsync(this CrmApiFactory factory, string sql, string email) =>
+        factory.RunAsync(sql, "email", email, c => c.ExecuteNonQueryAsync());
+
+    public static async Task<T> ScalarForEmailAsync<T>(this CrmApiFactory factory, string sql, string email) =>
+        (T)(await factory.RunAsync(sql, "email", email, c => c.ExecuteScalarAsync()))!;
+
+    private static async Task<TResult> RunAsync<TResult>(
+        this CrmApiFactory factory, string sql, string name, object value, Func<NpgsqlCommand, Task<TResult>> run)
     {
         await using var connection = new NpgsqlConnection(factory.ConnectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
-        command.Parameters.AddWithValue("id", id);
-        return (T)(await command.ExecuteScalarAsync())!;
+        command.Parameters.AddWithValue(name, value);
+        return await run(command);
     }
 }
 
