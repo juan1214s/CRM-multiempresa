@@ -12,7 +12,7 @@ Es un proyecto de portafolio: además de funcionar, cada decisión está explica
 - **Línea de tiempo** inmutable: cada cambio guarda un evento en la misma transacción que el cambio.
 - **Tareas** sobre clientes.
 - **Órdenes** que envía la tienda: idempotentes por `externalId`, con validación de totales en `decimal`, máquina de estados y resumen de gasto por cliente calculado en la base.
-- **Webhooks** con patrón *outbox*: suscripciones, entregas pendientes, firma HMAC-SHA256, reintentos con espera creciente y un despachador. El envío HTTP real queda fuera de alcance: hoy un sender de relleno solo escribe en el log.
+- **Webhooks** con patrón *outbox*: suscripciones, entregas pendientes, firma HMAC-SHA256, reintentos con espera creciente y un despachador. Solo un admin con sesión gestiona las suscripciones; con API key responden 403. El envío HTTP real queda fuera de alcance: hoy un sender de relleno solo escribe en el log.
 - **Swagger** con todas las rutas, sus respuestas posibles y el botón "Authorize".
 - **315 pruebas**: unitarias e integración con Testcontainers.
 

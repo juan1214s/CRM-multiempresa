@@ -71,7 +71,7 @@ Hay dos credenciales y un solo lugar que las resuelve, `ApiKeyMiddleware`:
 1. `UseAuthentication()` lee la cookie (si la hay) y la descifra con Data Protection. Solo trae tres datos: usuario, cuenta y `session_version`.
 2. Si llegó `X-Api-Key`, manda la key: se autentica como siempre y, si es de solo lectura, todo lo que no sea `GET`/`HEAD` recibe 403.
 3. Si no, el middleware busca al usuario en la base y comprueba que siga activo, que sea de esa cuenta y que su `session_version` coincida con la de la cookie. Así desactivar a alguien, cambiarle el rol o la contraseña tiene efecto en su siguiente petición. Si no coincide, borra la cookie y responde 401.
-4. Los permisos se declaran en cada ruta con `.RequireUserSession()` y `.RequireAdmin()` (`EndpointAccessFilters`). `/api/users` y `/api/api-keys` exigen sesión de admin: una API key nunca puede crear keys ni dar acceso a nadie.
+4. Los permisos se declaran en cada ruta con `.RequireUserSession()` y `.RequireAdmin()` (`EndpointAccessFilters`). `/api/users`, `/api/api-keys` y `/api/webhooks` exigen sesión de admin: una API key nunca puede crear keys, dar acceso a nadie ni decidir a qué URL salen los datos de los clientes.
 
 Las rutas de `/auth` (login, logout, aceptar invitación) están fuera de `/api` porque se usan antes de tener sesión. Las claves de Data Protection viven en la tabla `data_protection_keys`, para que todas las instancias lean las mismas cookies y un despliegue no cierre las sesiones.
 

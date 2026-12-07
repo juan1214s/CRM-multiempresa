@@ -191,3 +191,13 @@ GROUP BY o.customer_id
 **Decisión.** Cada key tiene un nombre y puede ser de solo lectura. Crearlas, listarlas y revocarlas exige sesión de un admin; con una API key esas rutas responden 403.
 
 **Por qué.** Con varias integraciones hay que saber cuál revocar. Solo lectura cubre el caso más común (un reporte o un tablero externo) y se aplica en el middleware según el método HTTP, sin tocar cada endpoint. Si una key pudiera crear otras, una key filtrada serviría para fabricarse una nueva y quedarse dentro aunque se revoque la original.
+
+---
+
+## Webhooks gestionados solo por admins con sesión
+
+**Decisión.** Crear, listar y borrar suscripciones, y ver las entregas, exige la sesión de un admin (`RequireAdmin()` en el grupo `/api/webhooks`). Con cualquier API key, incluso la inicial de la empresa o una de lectura y escritura, o como `member`, esas rutas responden 403.
+
+**Por qué.** Una suscripción decide a qué URL salen los datos de los clientes. Al principio el grupo aceptaba cualquier key que no fuera de solo lectura. Así, una key filtrada de la tienda podía suscribir una URL propia a `*` y recibir el email y el nombre de cada cliente nuevo, sin que nadie lo notara en el dashboard. Es la misma razón por la que una key no puede crear otras keys. Se detectó al construir la pantalla de webhooks del dashboard.
+
+**Costo.** Una integración ya no puede registrarse sola sus webhooks: un admin lo hace desde el dashboard una vez. Es un paso manual y poco frecuente, a cambio de que una key filtrada no exponga datos de clientes.
