@@ -2,7 +2,7 @@
 
 Un webhook avisa a otro sistema (por ejemplo, la tienda) cuando algo pasa en el CRM. La estructura está completa: suscripciones, entregas pendientes creadas en la misma transacción que el evento, firma HMAC, reintentos y un despachador. **El envío real por HTTP no está construido**: hoy el despachador usa un sender de relleno que solo escribe en el log, y además está apagado por configuración.
 
-Todas las rutas exigen `X-Api-Key`. Los errores tienen el cuerpo `{ "title": "...", "status": 400 }`.
+Todas las rutas exigen la **sesión de un admin** (cookie `crm_session`, ver [usuarios y sesión](usuarios-y-sesion.md)). Con una API key, aunque sea la de la tienda, o con la sesión de un `member` responden 403. Los errores tienen el cuerpo `{ "title": "...", "status": 400 }`.
 
 ## Cómo funciona
 
@@ -47,7 +47,7 @@ Configuración en `appsettings.json`:
 Crea una suscripción: a qué URL avisar y de qué tipos de evento.
 
 ### Autenticación
-`X-Api-Key`.
+Sesión de un admin. Con API key o como `member`: 403.
 
 ### Petición
 
@@ -73,7 +73,8 @@ Crea una suscripción: a qué URL avisar y de qué tipos de evento.
 | Código | Cuándo |
 |---|---|
 | 400 | URL vacía, relativa, sin `https` o demasiado larga; `eventTypes` vacío o con un tipo mal formado; JSON mal formado. |
-| 401 | API key ausente, desconocida o revocada. |
+| 401 | Sin sesión ni API key, o la sesión venció. |
+| 403 | Llamada con API key (de cualquier tipo), o el usuario es `member`. |
 
 ### Eventos que levanta
 Ninguno. Desde este momento, los eventos de la empresa que coincidan crean entregas pendientes.
@@ -82,7 +83,7 @@ Ninguno. Desde este momento, los eventos de la empresa que coincidan crean entre
 
 ```bash
 curl -s -X POST http://localhost:5207/api/webhooks/subscriptions \
-  -H "X-Api-Key: $API_KEY" -H "Content-Type: application/json" \
+  -b cookies.txt -H "Content-Type: application/json" \
   -d '{"url": "https://tienda.ejemplo.com/hooks", "eventTypes": ["customer.created", "order.created"]}'
 ```
 
@@ -100,7 +101,7 @@ curl -s -X POST http://localhost:5207/api/webhooks/subscriptions \
 Lista las suscripciones de la empresa, sin secretos.
 
 ### Autenticación
-`X-Api-Key`.
+Sesión de un admin. Con API key o como `member`: 403.
 
 ### Petición
 No tiene cuerpo ni parámetros.
@@ -117,7 +118,8 @@ No tiene cuerpo ni parámetros.
 
 | Código | Cuándo |
 |---|---|
-| 401 | API key ausente, desconocida o revocada. |
+| 401 | Sin sesión ni API key, o la sesión venció. |
+| 403 | Llamada con API key (de cualquier tipo), o el usuario es `member`. |
 
 ### Eventos que levanta
 Ninguno.
@@ -125,7 +127,7 @@ Ninguno.
 ### Ejemplo
 
 ```bash
-curl -s http://localhost:5207/api/webhooks/subscriptions -H "X-Api-Key: $API_KEY"
+curl -s http://localhost:5207/api/webhooks/subscriptions -b cookies.txt
 ```
 
 ### Por qué es así
@@ -140,7 +142,7 @@ curl -s http://localhost:5207/api/webhooks/subscriptions -H "X-Api-Key: $API_KEY
 Desactiva una suscripción.
 
 ### Autenticación
-`X-Api-Key`.
+Sesión de un admin. Con API key o como `member`: 403.
 
 ### Petición
 `id` en la URL. No tiene cuerpo.
@@ -152,7 +154,8 @@ Sin cuerpo.
 
 | Código | Cuándo |
 |---|---|
-| 401 | API key ausente, desconocida o revocada. |
+| 401 | Sin sesión ni API key, o la sesión venció. |
+| 403 | Llamada con API key (de cualquier tipo), o el usuario es `member`. |
 | 404 | La suscripción no existe o pertenece a otra empresa. |
 
 ### Eventos que levanta
@@ -161,7 +164,7 @@ Ninguno.
 ### Ejemplo
 
 ```bash
-curl -i -X DELETE http://localhost:5207/api/webhooks/subscriptions/1 -H "X-Api-Key: $API_KEY"
+curl -i -X DELETE http://localhost:5207/api/webhooks/subscriptions/1 -b cookies.txt
 ```
 
 ### Por qué es así
@@ -176,7 +179,7 @@ curl -i -X DELETE http://localhost:5207/api/webhooks/subscriptions/1 -H "X-Api-K
 Lista las entregas de la empresa, las más nuevas primero. Sirve para ver qué se intentó avisar y qué respondió el receptor.
 
 ### Autenticación
-`X-Api-Key`.
+Sesión de un admin. Con API key o como `member`: 403.
 
 ### Petición
 
@@ -203,7 +206,8 @@ Lista las entregas de la empresa, las más nuevas primero. Sirve para ver qué s
 | Código | Cuándo |
 |---|---|
 | 400 | `status` desconocido, o `take` no es un número. |
-| 401 | API key ausente, desconocida o revocada. |
+| 401 | Sin sesión ni API key, o la sesión venció. |
+| 403 | Llamada con API key (de cualquier tipo), o el usuario es `member`. |
 
 ### Eventos que levanta
 Ninguno.
@@ -211,7 +215,7 @@ Ninguno.
 ### Ejemplo
 
 ```bash
-curl -s "http://localhost:5207/api/webhooks/deliveries?status=pending&take=20" -H "X-Api-Key: $API_KEY"
+curl -s "http://localhost:5207/api/webhooks/deliveries?status=pending&take=20" -b cookies.txt
 ```
 
 ### Por qué es así
@@ -222,6 +226,7 @@ curl -s "http://localhost:5207/api/webhooks/deliveries?status=pending&take=20" -
 
 ## Decisiones del diseño
 
+- **Solo un admin con sesión.** Una suscripción decide a qué URL salen los datos de los clientes: suscribir una URL propia a `*` es una forma de llevarse cada cliente nuevo. Antes cualquier sesión y cualquier API key de lectura y escritura podían hacerlo, así que bastaba un `member` o una key de la tienda filtrada. Ahora estas rutas se tratan como Equipo y API keys: el permiso está en el grupo (`RequireAdmin()`), así una ruta nueva de webhooks queda protegida sin acordarse. Listar suscripciones y entregas también es solo de admin, porque muestran las URLs de los receptores y lo que respondieron.
 - **Outbox.** El evento y sus entregas se guardan en la misma transacción que el cambio. Nunca se avisa de algo que no se guardó, y nunca se guarda algo sin su aviso pendiente.
 - **La cuenta sale del evento, no de la petición.** Al crear entregas busco suscripciones con `IgnoreQueryFilters()` y un `WHERE account_id IN (...)` con las cuentas de los eventos. Un evento de la empresa A no puede encolar un aviso a la suscripción de la empresa B.
 - **El despachador es un proceso del sistema.** No actúa en nombre de ninguna empresa, así que lee las entregas de todas con `IgnoreQueryFilters()`.

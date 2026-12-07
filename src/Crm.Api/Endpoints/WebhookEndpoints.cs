@@ -6,7 +6,10 @@ public static class WebhookEndpoints
 {
     public static IEndpointRouteBuilder MapWebhookEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/webhooks").WithTags("Webhooks");
+        // Solo la sesión de un admin: una suscripción decide a qué URL salen los datos de los clientes.
+        // Con una API key (aunque sea de la tienda) o como member responde 403, igual que /api/api-keys:
+        // una key filtrada no debe poder suscribir una URL propia y recibir cada cliente nuevo.
+        var group = app.MapGroup("/api/webhooks").WithTags("Webhooks").RequireAdmin();
 
         group.MapPost("/subscriptions", async (CreateSubscriptionRequest request, WebhookService service, CancellationToken ct) =>
             {
@@ -22,7 +25,8 @@ public static class WebhookEndpoints
                 "El envío real está apagado: las entregas quedan registradas, pero nada sale por HTTP. No levanta eventos.")
             .Produces<CreatedSubscriptionResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status401Unauthorized);
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
 
         group.MapGet("/subscriptions", async (WebhookService service, CancellationToken ct) =>
                 Results.Ok(await service.ListSubscriptionsAsync(ct)))
@@ -30,7 +34,8 @@ public static class WebhookEndpoints
             .WithSummary("Suscripciones de la empresa, sin secretos.")
             .WithDescription("Incluye las desactivadas, con active en false. El secreto nunca vuelve a aparecer. No levanta eventos.")
             .Produces<IReadOnlyList<SubscriptionResponse>>()
-            .ProducesProblem(StatusCodes.Status401Unauthorized);
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
 
         group.MapDelete("/subscriptions/{id:long}", async (long id, WebhookService service, CancellationToken ct) =>
             {
@@ -44,6 +49,7 @@ public static class WebhookEndpoints
                 "Las entregas registradas se conservan. Desactivar dos veces responde 204. No levanta eventos.")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapGet("/deliveries", async ([AsParameters] DeliverySearchRequest search, WebhookService service, CancellationToken ct) =>
@@ -53,7 +59,8 @@ public static class WebhookEndpoints
             .WithDescription("Filtros: status (pending, delivered o failed) y take (por defecto 50, máximo 200). No levanta eventos.")
             .Produces<IReadOnlyList<DeliveryResponse>>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status401Unauthorized);
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
 
         return app;
     }

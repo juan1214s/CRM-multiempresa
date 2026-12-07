@@ -4,12 +4,12 @@ Las personas de cada empresa entran al CRM con email y contraseña. Las integrac
 
 | Quién | Credencial | Para qué |
 |---|---|---|
-| Una persona en el dashboard | Cookie `crm_session` (tras `/auth/login`) | Usar el CRM. Si es **admin**, además gestionar usuarios y API keys. |
-| Una integración | `X-Api-Key` | Usar el CRM. Nunca puede gestionar usuarios ni keys. |
+| Una persona en el dashboard | Cookie `crm_session` (tras `/auth/login`) | Usar el CRM. Si es **admin**, además gestionar usuarios, API keys y webhooks. |
+| Una integración | `X-Api-Key` | Usar el CRM. Nunca puede gestionar usuarios, keys ni webhooks. |
 
 Roles:
-- **`admin`**: usa el CRM y gestiona usuarios y API keys de su empresa. El primer usuario de cada empresa es admin.
-- **`member`**: usa el CRM (clientes, tareas, órdenes…), pero no gestiona accesos.
+- **`admin`**: usa el CRM y gestiona usuarios, API keys y webhooks de su empresa. El primer usuario de cada empresa es admin.
+- **`member`**: usa el CRM (clientes, tareas, órdenes…), pero no gestiona accesos ni a dónde salen los datos.
 
 Cómo entra una persona nueva:
 1. Un admin la invita (`POST /api/users`) y recibe un token de un solo uso, válido 72 horas.
