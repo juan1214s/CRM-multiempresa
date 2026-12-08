@@ -100,26 +100,43 @@ curl -i -X POST http://localhost:5207/api/orders \
 ## GET /api/orders
 
 ### Para qué sirve
-Lista las órdenes de la empresa, de la compra más reciente a la más antigua.
+Lista y filtra las órdenes de la empresa, de la compra más reciente a la más antigua. Cada orden trae el email y el nombre del cliente que compró.
 
 ### Autenticación
 `X-Api-Key`.
 
 ### Petición
 
-| Parámetro | Tipo | Obligatorio | Límites |
+Todos los filtros son opcionales y se combinan con Y.
+
+| Parámetro | Tipo | Cómo filtra | Ejemplo |
 |---|---|---|---|
-| `customerId` | entero | no | Solo órdenes de ese cliente. |
-| `status` | string | no | Uno de los seis estados. |
-| `page` | entero | no | Empieza en 1. Por defecto 1. |
-| `pageSize` | entero | no | Por defecto 20. Un valor mayor que 100 se reduce a 100. |
+| `q` | string | Búsqueda rápida. Solo dígitos: id del cliente. Con `@`: el email del cliente contiene el texto. Si no: el apellido lo contiene. Máximo 100 caracteres. | `gomez`, `ana@`, `42` |
+| `customerId` | entero | Solo órdenes de ese cliente. | `9` |
+| `externalId` | string | Número de la orden en la tienda, **exacto**. Máximo 100 caracteres. | `SHOP-10045` |
+| `paymentReference` | string | Id del pago en la pasarela, **exacto**. Máximo 100 caracteres. | `pay_8f2k1` |
+| `firstName` | string | El nombre del cliente **contiene** el texto, sin distinguir mayúsculas. Máximo 100 caracteres. | `ana` |
+| `lastName` | string | El apellido del cliente contiene el texto. Máximo 100 caracteres. | `gómez` |
+| `email` | string | El email del cliente contiene el texto. Máximo 100 caracteres. | `@tienda.com` |
+| `phone` | string | El teléfono del cliente contiene esos dígitos. Se ignoran espacios, guiones, paréntesis y `+` en los dos lados. Debe tener al menos un dígito. | `300 123` |
+| `status` | string | Uno o varios estados separados por coma. | `paid,shipped` |
+| `placedFrom` | fecha ISO 8601 con zona | Compradas **desde** este momento (incluido). | `2026-12-01T00:00:00-05:00` |
+| `placedTo` | fecha ISO 8601 con zona | Compradas **antes** de este momento (excluido). | `2026-12-08T00:00:00-05:00` |
+| `updatedFrom` | fecha ISO 8601 con zona | Modificadas desde este momento (incluido). | |
+| `updatedTo` | fecha ISO 8601 con zona | Modificadas antes de este momento (excluido). | |
+| `page` | entero | Empieza en 1. Por defecto 1. | |
+| `pageSize` | entero | Por defecto 20. Un valor mayor que 100 se reduce a 100. | |
+
+En la URL, `+` y `@` deben ir codificados (`%2B`, `%40`): `?placedFrom=2026-12-01T00%3A00%3A00-05%3A00`.
 
 ### Respuesta de éxito: 200 OK
 
 ```json
 {
   "items": [
-    { "id": 1, "customerId": 9, "externalId": "SHOP-10045", "status": "paid", "currency": "COP", "total": 120762.00, "placedAt": "2026-12-01T23:30:00+00:00" }
+    { "id": 1, "customerId": 9, "externalId": "SHOP-10045", "status": "paid", "currency": "COP", "total": 120762.00,
+      "placedAt": "2026-12-01T23:30:00+00:00", "updatedAt": "2026-12-02T14:10:00+00:00",
+      "customerEmail": "ana@correo.com", "customerName": "Ana Gómez", "customerDeleted": false }
   ],
   "page": 1,
   "pageSize": 20,
@@ -127,24 +144,46 @@ Lista las órdenes de la empresa, de la compra más reciente a la más antigua.
 }
 ```
 
+| Campo | Descripción |
+|---|---|
+| `updatedAt` | Último cambio de la orden (por ejemplo, de estado), en UTC. |
+| `customerEmail`, `customerName` | Los datos **actuales** del cliente, leídos de `customers` al consultar. `customerName` es nombre y apellido, o null si no tiene ninguno. |
+| `customerDeleted` | true si el cliente fue borrado. La orden se sigue mostrando: es una venta real. |
+
 ### Errores
 
 | Código | Cuándo |
 |---|---|
-| 400 | Estado desconocido; `customerId`, `page` o `pageSize` no son números. |
+| 400 | Un estado no existe; `placedFrom` no es anterior a `placedTo` (o lo mismo con `updated`); un texto está vacío o supera su largo máximo; `phone` no tiene dígitos; una fecha, `customerId`, `page` o `pageSize` no tienen formato válido. |
 | 401 | API key ausente, desconocida o revocada. |
+
+Un filtro sin resultados responde 200 con `items` vacío, no 404.
 
 ### Eventos que levanta
 Ninguno.
 
-### Ejemplo
+### Ejemplos
 
 ```bash
-curl -s "http://localhost:5207/api/orders?status=paid&page=1" -H "X-Api-Key: $API_KEY"
+# Pagadas o enviadas de la primera semana de diciembre (hora de Bogotá)
+curl -s "http://localhost:5207/api/orders?status=paid,shipped&placedFrom=2026-12-01T00%3A00%3A00-05%3A00&placedTo=2026-12-08T00%3A00%3A00-05%3A00" \
+  -H "X-Api-Key: $API_KEY"
+
+# Una orden por su número en la tienda, o por el id del pago
+curl -s "http://localhost:5207/api/orders?externalId=SHOP-10045" -H "X-Api-Key: $API_KEY"
+curl -s "http://localhost:5207/api/orders?paymentReference=pay_8f2k1" -H "X-Api-Key: $API_KEY"
+
+# Las órdenes de quien tenga "gómez" en el apellido
+curl -s "http://localhost:5207/api/orders?q=g%C3%B3mez" -H "X-Api-Key: $API_KEY"
 ```
 
 ### Por qué es así
 - **El listado no trae ítems.** Para una lista basta con el total y el estado; los ítems están en el detalle. Así el listado no carga una tabla entera de líneas que nadie va a mirar.
+- **El cliente viene en cada orden, sin copiarlo a `orders`.** El email y el nombre se leen de `customers` con una sola consulta por página. Antes, el dashboard pedía cada cliente aparte (hasta 25 peticiones más por página). Y si el cliente cambia su email, todas sus órdenes muestran el nuevo: no hay dos copias que se desincronicen.
+- **Rangos `[from, to)`.** El inicio cuenta y el final no. Así "del 1 al 8" y "del 8 al 15" no cuentan dos veces lo que pasó el 8 a las 00:00, y un día entero se pide como `[día, día siguiente)`. Las fechas llevan su zona: el dashboard decide qué es "hoy" para quien mira, y la API compara el instante en UTC.
+- **`externalId` y `paymentReference` exactos.** Se copian y pegan desde la tienda o la pasarela. Una coincidencia parcial ("SHOP-1") traería SHOP-10, SHOP-100… y confundiría más de lo que ayuda. Exactos, además, usan índice.
+- **Órdenes de clientes borrados incluidas.** Borrar un cliente lo saca del listado de clientes, pero sus compras siguen siendo ventas reales que deben salir en reportes y búsquedas. La subconsulta apaga solo el filtro de borrado; el de empresa se mantiene.
+- **Nombres y teléfonos sin índice.** Las búsquedas parciales recorren los clientes de la empresa. Va bien hasta decenas de miles; si un día se vuelve lento, el paso siguiente es un índice trigram (`pg_trgm`). Ver el [roadmap](../roadmap.md).
 
 ---
 

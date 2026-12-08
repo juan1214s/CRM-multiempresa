@@ -33,8 +33,13 @@ public static class OrderEndpoints
             .WithName("ListOrders")
             .WithSummary("Lista paginada de órdenes de la empresa.")
             .WithDescription(
-                "Filtros opcionales: customerId y status. De la compra más reciente a la más antigua. " +
-                "page empieza en 1; pageSize vale 20 por defecto y como máximo 100. No levanta eventos.")
+                "Filtros opcionales, combinados con Y: q (dígitos = id del cliente, con @ = email, si no = apellido), customerId, " +
+                "externalId y paymentReference (exactos), firstName, lastName y email del cliente (parciales, sin distinguir mayúsculas), " +
+                "phone (compara solo dígitos), status (uno o varios separados por coma), placedFrom/placedTo y updatedFrom/updatedTo " +
+                "(ISO 8601 con zona; from incluido, to excluido). Los filtros por datos del cliente incluyen las órdenes de clientes borrados. " +
+                "Cada orden trae el email y el nombre actuales del cliente. De la compra más reciente a la más antigua. " +
+                "Responde 400 si un estado no existe, un rango está invertido, un texto está vacío o supera 100 caracteres, " +
+                "o phone no tiene dígitos. page empieza en 1; pageSize vale 20 por defecto y como máximo 100. No levanta eventos.")
             .Produces<PagedResult<OrderSummaryResponse>>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized);

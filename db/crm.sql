@@ -160,6 +160,9 @@ CREATE TABLE orders (
 );
 CREATE INDEX ix_orders_customer ON orders(customer_id, placed_at DESC);
 CREATE INDEX ix_orders_account_placed ON orders(account_id, placed_at DESC);
+CREATE INDEX ix_orders_account_updated ON orders(account_id, updated_at DESC);   -- filtro por fecha de modificación
+CREATE INDEX ix_orders_account_payment_ref ON orders(account_id, payment_reference)
+  WHERE payment_reference IS NOT NULL;                                            -- búsqueda por id del pago
 
 CREATE TABLE order_items (
   id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

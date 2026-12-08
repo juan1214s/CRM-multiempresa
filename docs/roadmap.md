@@ -47,6 +47,8 @@ Pendiente:
 
 - Columna `total_spent` mantenida al registrar órdenes, si el filtro `minSpent` se vuelve lento con muchos clientes (ver [decisiones](decisiones.md)).
 - Paginación por cursor en la línea de tiempo, si algún cliente acumula miles de eventos.
+- Índices trigram (`pg_trgm`) en nombre, apellido y teléfono de `customers`, si las búsquedas parciales de órdenes y clientes se vuelven lentas con muchos clientes por empresa.
+- Filtros de órdenes que necesitan datos nuevos de la tienda: IP del comprador, código de descuento, campaña y SKU de los ítems.
 - Actualizar `last_used_at` de las API keys como máximo una vez por minuto, para no escribir en cada petición.
 
 ## 7. Funcionalidad

@@ -258,6 +258,16 @@ GROUP BY o.customer_id
 
 ---
 
+## Filtros de órdenes por datos del cliente con una subconsulta
+
+**Decisión.** `GET /api/orders` filtra por nombre, apellido, email y teléfono del cliente con una sola subconsulta (`customer_id IN (SELECT id FROM customers WHERE ...)`), armada con especificaciones de `Customer` combinadas. El nombre y el email del cliente se agregan a cada orden del listado con una consulta por página, sin copiarlos a `orders`.
+
+**Por qué.** `Order` y `Customer` son aggregates distintos: la orden solo guarda `CustomerId`, sin navegación. La subconsulta respeta eso y reutiliza el patrón Specification del listado de clientes. Juntar todos los filtros del cliente en una especificación produce una sola subconsulta y no una por campo. Copiar el email y el nombre a `orders` evitaría el cruce, pero dejaría dos copias que se desincronizan cuando el cliente cambia sus datos.
+
+**Órdenes de clientes borrados.** Se incluyen. La subconsulta apaga solo el filtro con nombre `SoftDelete` (EF Core 10 permite ignorar un filtro concreto) y mantiene el de empresa. Cada orden dice `customerDeleted` para que el dashboard lo muestre.
+
+---
+
 ## Health checks separados: live y ready
 
 **Decisión.** `/health/live` solo dice que el proceso responde; `/health/ready` además revisa Postgres con un límite de 3 segundos. `/health` se conserva igual que antes.
