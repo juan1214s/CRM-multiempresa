@@ -97,3 +97,62 @@ public class OrderSpecificationTests
         return entity;
     }
 }
+
+// Piezas compartidas por los filtros de órdenes y de clientes.
+public class SharedFilterTests
+{
+    private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-02T10:00:00Z");
+
+    [Fact]
+    public void DateRange_WorksWithNullableDates_AndLeavesNullOut()
+    {
+        var range = DateRange.Create(Now.AddDays(-1), null, "lastOrder");
+        var inRange = range.Contains((DateTimeOffset? d) => d).Compile();
+
+        Assert.True(inRange(Now));
+        Assert.False(inRange(Now.AddDays(-2)));
+        Assert.False(inRange(null));
+    }
+
+    [Fact]
+    public void DateRange_MessageNamesTheParameter()
+    {
+        var error = Assert.Throws<DomainException>(() => DateRange.Create(Now, Now, "lastOrder"));
+
+        Assert.Contains("lastOrderFrom", error.Message);
+    }
+
+    [Theory]
+    [InlineData("42", 42L, false)]
+    [InlineData(" 42 ", 42L, false)]
+    [InlineData("ana@", null, true)]
+    [InlineData("gómez", null, true)]
+    [InlineData("99999999999999999999", null, true)]
+    public void QuickSearch_SplitsIdFromText(string q, long? id, bool hasMatch)
+    {
+        var quick = CustomerQuickSearch.Parse(q);
+
+        Assert.Equal(id, quick.CustomerId);
+        Assert.Equal(hasMatch, quick.Match is not null);
+    }
+
+    [Fact]
+    public void QuickSearch_WithAt_SearchesEmail_OtherwiseLastName()
+    {
+        var ana = Customer.Create(1, "ana@correo.com", "Ana", "Gómez", null);
+
+        Assert.True(CustomerQuickSearch.Parse("@correo").Match!.IsSatisfiedBy(ana));
+        Assert.True(CustomerQuickSearch.Parse("GÓMEZ").Match!.IsSatisfiedBy(ana));
+        Assert.False(CustomerQuickSearch.Parse("ana").Match!.IsSatisfiedBy(ana));
+    }
+
+    [Fact]
+    public void Consent_AndCreatedRange()
+    {
+        var ana = Customer.Create(1, "ana@correo.com", "Ana", "Gómez", null);
+
+        Assert.True(new CustomerMarketingConsentSpecification(false).IsSatisfiedBy(ana));
+        Assert.True(new CustomerCreatedBetweenSpecification(ana.CreatedAt, null).IsSatisfiedBy(ana));
+        Assert.False(new CustomerCreatedBetweenSpecification(null, ana.CreatedAt).IsSatisfiedBy(ana));
+    }
+}

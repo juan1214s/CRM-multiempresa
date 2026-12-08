@@ -35,49 +35,16 @@ public sealed class OrderStatusInSpecification : Specification<Order>
     }
 }
 
-// Rango [from, to): from incluido y to excluido. Así "del 1 al 8" y "del 8 al 15" no cuentan
-// dos veces lo que pasó justo el 8 a las 00:00, y el front pide un día entero con [día, día + 1).
-public abstract class OrderDateRangeSpecification : Specification<Order>
-{
-    protected OrderDateRangeSpecification(DateTimeOffset? from, DateTimeOffset? to, string field)
-    {
-        if (from is null && to is null)
-            throw new DomainException($"Indica {field}From, {field}To o ambos.");
-        if (from is not null && to is not null && from >= to)
-            throw new DomainException($"{field}From debe ser anterior a {field}To.");
-
-        // En UTC: Npgsql solo escribe timestamptz con offset 0, y las fechas se guardan en UTC.
-        From = from?.ToUniversalTime();
-        To = to?.ToUniversalTime();
-    }
-
-    protected DateTimeOffset? From { get; }
-    protected DateTimeOffset? To { get; }
-
-    // Una sola expresión con los dos extremos opcionales: el que falta se resuelve en el propio
-    // árbol (null = sin límite), sin tener que componer dos lambdas.
-    protected Expression<Func<Order, bool>> Between(Expression<Func<Order, DateTimeOffset>> date)
-    {
-        var parameter = date.Parameters[0];
-        Expression body = Expression.Constant(true);
-        if (From is { } from)
-            body = Expression.AndAlso(body, Expression.GreaterThanOrEqual(date.Body, Expression.Constant(from)));
-        if (To is { } to)
-            body = Expression.AndAlso(body, Expression.LessThan(date.Body, Expression.Constant(to)));
-        return Expression.Lambda<Func<Order, bool>>(body, parameter);
-    }
-}
-
 public sealed class OrderPlacedBetweenSpecification(DateTimeOffset? from, DateTimeOffset? to)
-    : OrderDateRangeSpecification(from, to, "placed")
+    : DateRangeSpecification<Order>(from, to, "placed")
 {
-    public override Expression<Func<Order, bool>> ToExpression() => Between(o => o.PlacedAt);
+    public override Expression<Func<Order, bool>> ToExpression() => Range.Contains((Order o) => o.PlacedAt);
 }
 
 public sealed class OrderUpdatedBetweenSpecification(DateTimeOffset? from, DateTimeOffset? to)
-    : OrderDateRangeSpecification(from, to, "updated")
+    : DateRangeSpecification<Order>(from, to, "updated")
 {
-    public override Expression<Func<Order, bool>> ToExpression() => Between(o => o.UpdatedAt);
+    public override Expression<Func<Order, bool>> ToExpression() => Range.Contains((Order o) => o.UpdatedAt);
 }
 
 // Exacto y no "contiene": el número de la tienda se copia y pega, y una coincidencia parcial

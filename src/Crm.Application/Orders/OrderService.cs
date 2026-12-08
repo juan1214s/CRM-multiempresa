@@ -103,15 +103,11 @@ public sealed class OrderService(
 
         if (search.Q is not null)
         {
-            var q = search.Q.Trim();
-            // Como en la pantalla: "Customer ID, Email or Last Name". Un número largo no es un id válido
-            // y se busca como apellido, que simplemente no encontrará nada.
-            if (q.Length > 0 && q.All(char.IsAsciiDigit) && long.TryParse(q, out var id))
+            var quick = CustomerQuickSearch.Parse(search.Q);
+            if (quick.CustomerId is { } id)
                 filter = filter.And(new OrderCustomerIdSpecification(id));
-            else if (q.Contains('@'))
-                customer = customer.And(new CustomerEmailSpecification(q, "q"));
             else
-                customer = customer.And(new CustomerLastNameSpecification(q, "q"));
+                customer = customer.And(quick.Match!);
         }
 
         return ReferenceEquals(customer, Specification<Customer>.All)
