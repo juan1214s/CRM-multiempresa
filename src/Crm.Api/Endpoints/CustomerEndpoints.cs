@@ -29,9 +29,14 @@ public static class CustomerEndpoints
             .WithSummary("Lista paginada de clientes con filtros.")
             .WithDescription(
                 "Devuelve solo clientes de la empresa de la API key que no estén borrados, del más nuevo al más viejo. " +
-                "Filtros opcionales que se combinan con Y: text (email, nombre o apellido), tag, status (active o blocked) " +
-                "y trackingKey + trackingValue, que van siempre juntos. Enviar solo uno de los dos responde 400. " +
-                "minSpent deja solo a los clientes cuyo total gastado (órdenes paid, shipped y delivered) sea mayor o igual al valor. " +
+                "Filtros opcionales que se combinan con Y: text (email, nombre o apellido a la vez), q (dígitos = id, con @ = email, " +
+                "si no = apellido), firstName, lastName y email (parciales, sin distinguir mayúsculas), phone (compara solo dígitos), " +
+                "tag, status (active o blocked), marketingConsent (true o false) y trackingKey + trackingValue, que van siempre juntos. " +
+                "createdFrom/createdTo, updatedFrom/updatedTo y lastOrderFrom/lastOrderTo filtran por fecha de alta, de modificación " +
+                "y de última compra (ISO 8601 con zona; from incluido, to excluido; sin órdenes no hay última compra). " +
+                "minSpent y maxSpent acotan el total gastado (órdenes paid, shipped y delivered), ambos incluidos; sin compras cuenta 0. " +
+                "Responde 400 si un texto está vacío o supera 100 caracteres, phone no tiene dígitos, un rango está invertido, " +
+                "minSpent es mayor que maxSpent o alguno es negativo, o se envía solo una mitad del tracking. " +
                 "page empieza en 1; pageSize vale 20 por defecto y como máximo 100 (un valor mayor se reduce a 100). No levanta eventos.")
             .Produces<PagedResult<CustomerSummaryResponse>>()
             .ProducesProblem(StatusCodes.Status400BadRequest)

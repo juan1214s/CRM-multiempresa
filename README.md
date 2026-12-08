@@ -8,14 +8,14 @@ Es un proyecto de portafolio: además de funcionar, cada decisión está explica
 
 - **Multiempresa de verdad.** La empresa se deduce de la API key o de la sesión, nunca de un parámetro. Un filtro global de EF Core aísla toda tabla con cuenta, y una prueba falla si se agrega una entidad nueva sin cubrirla.
 - **Usuarios y API keys.** Login con contraseña (PBKDF2) y cookie de sesión HttpOnly, roles `admin` y `member`, invitaciones de un solo uso, bloqueo tras intentos fallidos y acceso que se quita al instante. Varias API keys por empresa, con nombre y opción de solo lectura, que solo un admin con sesión puede crear o revocar.
-- **Clientes** con email único por empresa, direcciones, tracking en `jsonb` (con búsqueda por índice GIN), notas, etiquetas, bloqueo y borrado lógico.
+- **Clientes** con email único por empresa, direcciones, tracking en `jsonb` (con búsqueda por índice GIN), notas, etiquetas, bloqueo y borrado lógico. El listado filtra por texto, id, nombre, email, teléfono, etiqueta, estado, consentimiento, fecha de alta, modificación o última compra, y rango de gasto.
 - **Línea de tiempo** inmutable: cada cambio guarda un evento en la misma transacción que el cambio.
 - **Tareas** sobre clientes.
 - **Órdenes** que envía la tienda: idempotentes por `externalId`, con validación de totales en `decimal`, máquina de estados, resumen de gasto por cliente calculado en la base y un listado con filtros por fecha de compra o de modificación, número de la tienda, id del pago, estados y datos del cliente.
 - **Webhooks** con patrón *outbox*: suscripciones, entregas pendientes, firma HMAC-SHA256, reintentos con espera creciente y un despachador. Solo un admin con sesión gestiona las suscripciones; con API key responden 403. El envío HTTP real queda fuera de alcance: hoy un sender de relleno solo escribe en el log.
 - **Observabilidad.** Logs JSON con un registro por petición (empresa, ruta, código, duración, IP), eventos de seguridad y auditoría con `EventId` fijos, y un `traceId` en cada respuesta que lleva al log y a la traza exactos. OpenTelemetry (trazas con cada consulta SQL y métricas) cuando se configura un collector, health checks `live`/`ready`, y la última IP de cada usuario y cada API key guardada en la base. Ver [`docs/observabilidad.md`](docs/observabilidad.md).
 - **Swagger** con todas las rutas, sus respuestas posibles y el botón "Authorize".
-- **393 pruebas**: unitarias e integración con Testcontainers.
+- **417 pruebas**: unitarias e integración con Testcontainers.
 
 ## Stack
 

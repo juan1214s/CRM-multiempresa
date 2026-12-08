@@ -78,6 +78,7 @@ CREATE TABLE customers (
 -- Un email por cuenta, pero solo entre clientes NO borrados (permite volver a registrarlo)
 CREATE UNIQUE INDEX ux_customers_account_email ON customers(account_id, email) WHERE deleted_at IS NULL;
 CREATE INDEX ix_customers_account_created ON customers(account_id, created_at DESC);
+CREATE INDEX ix_customers_account_updated ON customers(account_id, updated_at DESC);   -- filtro por fecha de modificación
 CREATE INDEX ix_customers_tracking ON customers USING gin (tracking_json jsonb_path_ops);
 
 CREATE TABLE addresses (
