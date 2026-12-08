@@ -2,7 +2,7 @@
 
 La línea de tiempo es el historial de todo lo que le pasa a un cliente. Cada cambio deja un evento en la tabla `events`, en la misma transacción que el cambio, y ese evento nunca se modifica.
 
-Todos los errores tienen el cuerpo `{ "title": "...", "status": 404 }`.
+Todos los errores tienen el cuerpo `{ "title": "...", "status": 404, "traceId": "..." }`.
 
 ---
 

@@ -2,7 +2,7 @@
 
 Un webhook avisa a otro sistema (por ejemplo, la tienda) cuando algo pasa en el CRM. La estructura está completa: suscripciones, entregas pendientes creadas en la misma transacción que el evento, firma HMAC, reintentos y un despachador. **El envío real por HTTP no está construido**: hoy el despachador usa un sender de relleno que solo escribe en el log, y además está apagado por configuración.
 
-Todas las rutas exigen la **sesión de un admin** (cookie `crm_session`, ver [usuarios y sesión](usuarios-y-sesion.md)). Con una API key, aunque sea la de la tienda, o con la sesión de un `member` responden 403. Los errores tienen el cuerpo `{ "title": "...", "status": 400 }`.
+Todas las rutas exigen la **sesión de un admin** (cookie `crm_session`, ver [usuarios y sesión](usuarios-y-sesion.md)). Con una API key, aunque sea la de la tienda, o con la sesión de un `member` responden 403. Los errores tienen el cuerpo `{ "title": "...", "status": 400, "traceId": "..." }`.
 
 ## Cómo funciona
 

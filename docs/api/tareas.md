@@ -2,7 +2,7 @@
 
 Una tarea es un pendiente del equipo sobre un cliente: llamarlo, enviarle una cotización, revisar un reclamo. Cada tarea pertenece a un cliente y su creación y su cierre aparecen en la línea de tiempo de ese cliente.
 
-Todas las rutas exigen `X-Api-Key`. Los errores tienen el cuerpo `{ "title": "...", "status": 400 }`.
+Todas las rutas exigen `X-Api-Key`. Los errores tienen el cuerpo `{ "title": "...", "status": 400, "traceId": "..." }`.
 
 ---
 
