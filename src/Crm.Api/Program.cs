@@ -9,6 +9,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddStructuredLogging();
 builder.Services.AddClientAddress(builder.Configuration);
+builder.Services.AddCrmHealthChecks();
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -38,13 +39,7 @@ if (app.Environment.IsDevelopment())
 app.UseAuthentication();
 app.UseMiddleware<ApiKeyMiddleware>();
 
-app.MapGet("/health", () => Results.Ok(new { status = "ok" }))
-    .WithTags("Sistema")
-    .WithName("Health")
-    .WithSummary("Estado del servicio.")
-    .WithDescription("Responde 200 si el proceso está vivo. No exige API key para que un balanceador o Docker puedan consultarlo.")
-    .Produces(StatusCodes.Status200OK);
-
+app.MapHealthEndpoints();
 app.MapAccountEndpoints();
 app.MapAuthEndpoints();
 app.MapApiKeyEndpoints();
