@@ -21,13 +21,9 @@ internal sealed class OrderRepository(CrmDbContext db) : IOrderRepository
         db.Orders.AsNoTracking().Include(o => o.Items).FirstOrDefaultAsync(o => o.ExternalId == externalId, cancellationToken);
 
     public async Task<(IReadOnlyList<Order> Items, int Total)> ListAsync(
-        long? customerId, OrderStatus? status, Paging paging, CancellationToken cancellationToken = default)
+        Specification<Order> filter, Paging paging, CancellationToken cancellationToken = default)
     {
-        var query = db.Orders.AsNoTracking();
-        if (customerId is not null)
-            query = query.Where(o => o.CustomerId == customerId);
-        if (status is not null)
-            query = query.Where(o => o.Status == status);
+        var query = db.Orders.AsNoTracking().Where(filter.ToExpression());
 
         var total = await query.CountAsync(cancellationToken);
         var items = await query
