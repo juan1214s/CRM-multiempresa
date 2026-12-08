@@ -6,7 +6,7 @@ namespace Crm.Api;
 // la API key (integraciones) o la cookie de sesión (personas en el dashboard).
 // Si llegan las dos, manda la API key: es la que eligió explícitamente quien hizo la petición.
 // Cada rechazo deja un Warning con el motivo y la IP (nunca la key): en volumen es alguien probando credenciales.
-public sealed class ApiKeyMiddleware(RequestDelegate next, ILogger<ApiKeyMiddleware> logger)
+public sealed class ApiKeyMiddleware(RequestDelegate next, CrmMetrics metrics, ILogger<ApiKeyMiddleware> logger)
 {
     public const string HeaderName = "X-Api-Key";
     private static readonly PathString ProtectedPrefix = "/api";
@@ -37,6 +37,7 @@ public sealed class ApiKeyMiddleware(RequestDelegate next, ILogger<ApiKeyMiddlew
             // Se aplica aquí y no en cada endpoint: una ruta nueva queda protegida sin que nadie se acuerde.
             if (apiKey.ReadOnly && !HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method))
             {
+                metrics.AuthRejected("read_only_key");
                 ApiLog.ReadOnlyKeyRejected(logger, apiKey.Id, context.Request.Method, context.Request.Path.Value ?? "/",
                     apiKey.AccountId, clientIp?.ToString());
                 await ApiProblem.WriteAsync(context, StatusCodes.Status403Forbidden,
@@ -88,6 +89,7 @@ public sealed class ApiKeyMiddleware(RequestDelegate next, ILogger<ApiKeyMiddlew
 
     private Task RejectAsync(HttpContext context, int status, string reason, string title)
     {
+        metrics.AuthRejected(reason);
         ApiLog.AuthRejected(logger, context.Request.Method, context.Request.Path.Value ?? "/", reason, ClientAddress.Text(context));
         return ApiProblem.WriteAsync(context, status, title, context.RequestAborted);
     }

@@ -46,6 +46,7 @@ public static class AccountEndpoints
         AccountService accounts,
         HttpContext context,
         ILogger<AccountService> logger,
+        CrmMetrics metrics,
         CancellationToken cancellationToken)
     {
         var configuredKey = configuration["Admin:Key"];
@@ -58,6 +59,7 @@ public static class AccountEndpoints
         // Esta clave da de alta empresas: cualquier intento fallido merece quedar registrado con su IP.
         if (!AdminKeyMatches(adminKey, configuredKey))
         {
+            metrics.AuthRejected("admin_key");
             ApiLog.AdminKeyRejected(logger, context.Request.Path.Value ?? "/", ClientAddress.Text(context));
             return ApiProblem.Result(StatusCodes.Status401Unauthorized, "Clave de administración ausente o incorrecta.");
         }

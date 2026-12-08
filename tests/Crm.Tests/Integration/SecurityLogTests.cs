@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using Crm.Application;
+using System.Diagnostics.Metrics;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Logging;
 
 namespace Crm.Tests;
@@ -39,6 +42,7 @@ public class SecurityLogTests(CrmApiFactory factory)
         var (_, account) = await NewAdminSessionAsync(app);
         var unknown = TestApi.UniqueEmail("nadie");
         var client = ClientFrom(app, "198.51.100.7");
+        using var logins = new MetricCollector<long>(app.Services.GetRequiredService<IMeterFactory>(), CrmMetrics.MeterName, "crm.auth.logins");
 
         await client.PostAsJsonAsync("/auth/login", new LoginRequest(account.OwnerInvitation.Email, WrongPassword));
         await client.PostAsJsonAsync("/auth/login", new LoginRequest(unknown, WrongPassword));
@@ -52,6 +56,7 @@ public class SecurityLogTests(CrmApiFactory factory)
             Assert.Equal("198.51.100.7", r.State("ClientIp"));
         });
         Assert.DoesNotContain(WrongPassword, app.AllText());
+        Assert.Equal(2, logins.GetMeasurementSnapshot().Count(m => (string?)m.Tags["result"] == "failed"));
     }
 
     [Fact]
@@ -89,6 +94,7 @@ public class SecurityLogTests(CrmApiFactory factory)
     {
         await using var app = factory.WithObservability();
         var client = ClientFrom(app, "198.51.100.9");
+        using var rejections = new MetricCollector<long>(app.Services.GetRequiredService<IMeterFactory>(), CrmMetrics.MeterName, "crm.auth.rejections");
 
         await client.GetAsync("/api/me");
         var badKey = new HttpRequestMessage(HttpMethod.Get, "/api/me");
@@ -98,6 +104,8 @@ public class SecurityLogTests(CrmApiFactory factory)
         var reasons = app.Events("AuthRejected").Select(r => (r.State("Reason"), r.State("ClientIp"))).ToList();
         Assert.Equal([("missing_credentials", "198.51.100.9"), ("invalid_api_key", "198.51.100.9")], reasons);
         Assert.DoesNotContain("KeyInventada", app.AllText());
+        Assert.Equal(["missing_credentials", "invalid_api_key"],
+            rejections.GetMeasurementSnapshot().Select(m => (string?)m.Tags["reason"]).ToList());
     }
 
     [Fact]

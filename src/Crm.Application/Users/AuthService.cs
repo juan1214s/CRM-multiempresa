@@ -12,6 +12,7 @@ public sealed class AuthService(
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
     TimeProvider clock,
+    CrmMetrics metrics,
     ILogger<AuthService> logger)
 {
     // Se verifica contra este hash cuando el email no existe, para que la respuesta tarde lo mismo
@@ -38,6 +39,7 @@ public sealed class AuthService(
         if (lockedUntil is not null)
         {
             AppLog.LoginLocked(logger, email, lockedUntil.Value, clientIp);
+            metrics.LoginLocked();
             throw new TooManyAttemptsException(lockedUntil.Value);
         }
 
@@ -46,12 +48,14 @@ public sealed class AuthService(
         {
             passwordHasher.Verify(_dummyHash ??= passwordHasher.Hash("contraseña de relleno"), password);
             AppLog.LoginFailed(logger, email, FailureReason(user), clientIp);
+            metrics.LoginFailed();
             return null;
         }
 
         if (!passwordHasher.Verify(user.PasswordHash!, password))
         {
             AppLog.LoginFailed(logger, email, "wrong_password", clientIp);
+            metrics.LoginFailed();
             return null;
         }
 
@@ -59,6 +63,7 @@ public sealed class AuthService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await loginAttempts.ResetAsync(email, cancellationToken);
         AppLog.LoginSucceeded(logger, email, user.Id, user.AccountId, clientIp);
+        metrics.LoginSucceeded();
         return ToResult(user);
     }
 
