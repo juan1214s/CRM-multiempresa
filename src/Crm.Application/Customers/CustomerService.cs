@@ -81,12 +81,40 @@ public sealed class CustomerService(
         if (hasKey)
             filter = filter.And(specifications.TrackingEquals(search.TrackingKey!.Trim(), search.TrackingValue!));
 
-        if (search.MinSpent is { } minSpent)
+        if (search.MinSpent is not null || search.MaxSpent is not null)
         {
-            if (minSpent < 0)
-                throw new DomainException("minSpent no puede ser negativo.");
-            filter = filter.And(specifications.MinSpent(Money.Round(minSpent)));
+            if (search.MinSpent < 0 || search.MaxSpent < 0)
+                throw new DomainException("minSpent y maxSpent no pueden ser negativos.");
+            if (search.MinSpent > search.MaxSpent)
+                throw new DomainException("minSpent no puede ser mayor que maxSpent.");
+            filter = filter.And(specifications.SpentBetween(
+                search.MinSpent is { } min ? Money.Round(min) : null,
+                search.MaxSpent is { } max ? Money.Round(max) : null));
         }
+
+        if (search.Q is not null)
+        {
+            var quick = CustomerQuickSearch.Parse(search.Q);
+            filter = filter.And(quick.CustomerId is { } id ? new CustomerIdSpecification(id) : quick.Match!);
+        }
+
+        if (search.FirstName is not null)
+            filter = filter.And(new CustomerFirstNameSpecification(search.FirstName));
+        if (search.LastName is not null)
+            filter = filter.And(new CustomerLastNameSpecification(search.LastName));
+        if (search.Email is not null)
+            filter = filter.And(new CustomerEmailSpecification(search.Email));
+        if (search.Phone is not null)
+            filter = filter.And(new CustomerPhoneSpecification(search.Phone));
+        if (search.MarketingConsent is { } consent)
+            filter = filter.And(new CustomerMarketingConsentSpecification(consent));
+
+        if (search.CreatedFrom is not null || search.CreatedTo is not null)
+            filter = filter.And(new CustomerCreatedBetweenSpecification(search.CreatedFrom, search.CreatedTo));
+        if (search.UpdatedFrom is not null || search.UpdatedTo is not null)
+            filter = filter.And(new CustomerUpdatedBetweenSpecification(search.UpdatedFrom, search.UpdatedTo));
+        if (search.LastOrderFrom is not null || search.LastOrderTo is not null)
+            filter = filter.And(specifications.LastOrderBetween(search.LastOrderFrom, search.LastOrderTo));
 
         return filter;
     }

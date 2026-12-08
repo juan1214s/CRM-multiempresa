@@ -2,16 +2,10 @@ using System.Linq.Expressions;
 
 namespace Crm.Domain;
 
-public sealed class CustomerTextSpecification : Specification<Customer>
+// Con el mismo límite de largo que los demás filtros de texto (SearchText.ContainsMaxLength).
+public sealed class CustomerTextSpecification(string text) : Specification<Customer>
 {
-    private readonly string _text;
-
-    public CustomerTextSpecification(string text)
-    {
-        _text = text?.Trim().ToLowerInvariant() ?? "";
-        if (_text.Length == 0)
-            throw new DomainException("El texto de búsqueda no puede estar vacío.");
-    }
+    private readonly string _text = SearchText.Contains(text, "text");
 
     // El email ya está en minúsculas, así que solo nombre y apellido necesitan ToLower.
     public override Expression<Func<Customer, bool>> ToExpression()
@@ -41,8 +35,8 @@ public sealed class CustomerTagSpecification : Specification<Customer>
     }
 }
 
-// Filtros por un solo dato del cliente, para buscar órdenes por quién compró. Parciales y sin
-// distinguir mayúsculas, como CustomerTextSpecification.
+// Filtros por un solo dato del cliente: los usan el listado de clientes y la búsqueda de órdenes
+// por quién compró. Parciales y sin distinguir mayúsculas, como CustomerTextSpecification.
 
 public sealed class CustomerFirstNameSpecification(string firstName) : Specification<Customer>
 {
@@ -89,5 +83,45 @@ public sealed class CustomerPhoneSpecification(string phone) : Specification<Cus
     {
         var digits = _digits;
         return c => c.Phone != null && System.Text.RegularExpressions.Regex.Replace(c.Phone, "[^0-9]", "").Contains(digits);
+    }
+}
+
+public sealed class CustomerIdSpecification(long id) : Specification<Customer>
+{
+    public override Expression<Func<Customer, bool>> ToExpression() => c => c.Id == id;
+}
+
+public sealed class CustomerMarketingConsentSpecification(bool consent) : Specification<Customer>
+{
+    public override Expression<Func<Customer, bool>> ToExpression() => c => c.MarketingConsent == consent;
+}
+
+public sealed class CustomerCreatedBetweenSpecification(DateTimeOffset? from, DateTimeOffset? to)
+    : DateRangeSpecification<Customer>(from, to, "created")
+{
+    public override Expression<Func<Customer, bool>> ToExpression() => Range.Contains((Customer c) => c.CreatedAt);
+}
+
+// UpdatedAt cambia con cualquier cambio del cliente: perfil, etiquetas, tracking, consentimiento, direcciones.
+public sealed class CustomerUpdatedBetweenSpecification(DateTimeOffset? from, DateTimeOffset? to)
+    : DateRangeSpecification<Customer>(from, to, "updated")
+{
+    public override Expression<Func<Customer, bool>> ToExpression() => Range.Contains((Customer c) => c.UpdatedAt);
+}
+
+// La búsqueda rápida "id del cliente, email o apellido", la misma en el listado de clientes y en
+// el de órdenes. Un id se devuelve aparte porque cada listado lo aplica a su propia columna
+// (customers.id u orders.customer_id, que además tiene índice).
+public sealed record CustomerQuickSearch(long? CustomerId, Specification<Customer>? Match)
+{
+    public static CustomerQuickSearch Parse(string q)
+    {
+        var text = q.Trim();
+        // Un número demasiado largo para ser un id se busca como apellido y simplemente no encuentra nada.
+        if (text.Length > 0 && text.All(char.IsAsciiDigit) && long.TryParse(text, out var id))
+            return new CustomerQuickSearch(id, null);
+        return text.Contains('@')
+            ? new CustomerQuickSearch(null, new CustomerEmailSpecification(text, "q"))
+            : new CustomerQuickSearch(null, new CustomerLastNameSpecification(text, "q"));
     }
 }

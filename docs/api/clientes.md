@@ -92,12 +92,22 @@ Todos los filtros son opcionales y se combinan con Y.
 
 | Parámetro | Tipo | Obligatorio | Límites |
 |---|---|---|---|
-| `text` | string | no | Busca dentro del email, el nombre y el apellido, sin distinguir mayúsculas. |
+| `text` | string | no | Busca dentro del email, el nombre y el apellido a la vez, sin distinguir mayúsculas. Máximo 100 caracteres. |
+| `q` | string | no | Búsqueda rápida, la misma del listado de órdenes. Solo dígitos: id del cliente. Con `@`: el email contiene el texto. Si no: el apellido lo contiene. Máximo 100 caracteres. |
+| `firstName` | string | no | El nombre contiene el texto, sin distinguir mayúsculas. Máximo 100 caracteres. |
+| `lastName` | string | no | El apellido contiene el texto. Máximo 100 caracteres. |
+| `email` | string | no | El email contiene el texto. Máximo 100 caracteres. |
+| `phone` | string | no | El teléfono contiene esos dígitos; se ignoran espacios, guiones, paréntesis y `+` en los dos lados. Debe tener al menos un dígito. |
 | `tag` | string | no | Nombre de etiqueta, sin distinguir mayúsculas. |
 | `status` | string | no | `active` o `blocked`. |
+| `marketingConsent` | boolean | no | `true`: solo quienes aceptan marketing. `false`: solo quienes no. |
 | `trackingKey` | string | con `trackingValue` | Clave de tracking. |
 | `trackingValue` | string | con `trackingKey` | Valor exacto de esa clave. |
-| `minSpent` | decimal | no | Total gastado mínimo (órdenes `paid`, `shipped` y `delivered`). No negativo. |
+| `createdFrom` / `createdTo` | fecha ISO 8601 con zona | no | Fecha de alta: desde (incluido) / antes de (excluido). |
+| `updatedFrom` / `updatedTo` | fecha ISO 8601 con zona | no | Último cambio del cliente: perfil, etiquetas, tracking, consentimiento o direcciones. |
+| `lastOrderFrom` / `lastOrderTo` | fecha ISO 8601 con zona | no | Fecha de la orden más reciente, en cualquier estado. Un cliente sin órdenes no entra. |
+| `minSpent` | decimal | no | Total gastado mínimo, incluido (órdenes `paid`, `shipped` y `delivered`). No negativo. |
+| `maxSpent` | decimal | no | Total gastado máximo, incluido. No negativo ni menor que `minSpent`. Un cliente sin compras gastó 0. |
 | `page` | entero | no | Empieza en 1. Por defecto 1. |
 | `pageSize` | entero | no | Por defecto 20. Un valor mayor que 100 se reduce a 100. |
 
@@ -122,7 +132,7 @@ Todos los filtros son opcionales y se combinan con Y.
 
 | Código | Cuándo |
 |---|---|
-| 400 | `status` distinto de `active` o `blocked`; `trackingKey` sin `trackingValue` o al revés; `minSpent` negativo; `text` o `tag` fuera de límites; `page` o `pageSize` no son números. |
+| 400 | `status` distinto de `active` o `blocked`; `trackingKey` sin `trackingValue` o al revés; `minSpent` o `maxSpent` negativos, o `minSpent` mayor que `maxSpent`; un texto vacío o de más de 100 caracteres; `phone` sin dígitos; un rango de fechas invertido o vacío (`from` igual a `to`); `marketingConsent` distinto de `true`/`false`; una fecha, `page` o `pageSize` sin formato válido. |
 | 401 | API key ausente, desconocida o revocada. |
 
 ### Eventos que levanta
@@ -133,12 +143,23 @@ Ninguno.
 ```bash
 curl -s "http://localhost:5207/api/customers?tag=vip&trackingKey=utm_source&trackingValue=instagram&page=1&pageSize=20" \
   -H "X-Api-Key: $API_KEY"
+
+# Aceptan marketing y no compran desde el 1 de septiembre (hora de Bogotá)
+curl -s "http://localhost:5207/api/customers?marketingConsent=true&lastOrderTo=2026-09-01T00%3A00%3A00-05%3A00" \
+  -H "X-Api-Key: $API_KEY"
+
+# Creados esta semana con gasto entre 100.000 y 500.000
+curl -s "http://localhost:5207/api/customers?createdFrom=2026-12-07T00%3A00%3A00-05%3A00&minSpent=100000&maxSpent=500000" \
+  -H "X-Api-Key: $API_KEY"
 ```
 
 ### Por qué es así
 - **Cada filtro es una especificación.** `CustomerTextSpecification`, `CustomerStatusSpecification` y `CustomerTagSpecification` viven en el dominio; el servicio arma la consulta sumándolas con `And`, empezando por `All`, que no filtra nada. Agregar un filtro nuevo es escribir una clase, sin tocar el repositorio.
 - **Devuelven una `Expression` y no un `Func`.** EF Core solo traduce a SQL un árbol de expresión. Con un `Func`, la condición se ejecutaría en memoria después de traer todos los clientes de la base.
 - **El filtro por tracking vive en Infrastructure.** Usa `EF.Functions.JsonContains`, que se traduce a `tracking_json @> '{"utm_source":"instagram"}'` y aprovecha el índice GIN `jsonb_path_ops` del esquema. Es una función de Npgsql, así que el dominio no puede conocerla. Application la pide a través del puerto `ICustomerSpecifications` y la combina con las demás sin saber que existe Postgres.
+- **Los mismos filtros que en órdenes.** `q`, los campos sueltos y los rangos de fecha usan las mismas especificaciones (`CustomerQuickSearch`, `CustomerFirstNameSpecification`…, `DateRange`) que `GET /api/orders`: una búsqueda se comporta igual en las dos pantallas. `text` se mantiene para quien ya lo usa.
+- **Última compra con `MAX(placed_at)`.** Es la orden más reciente en cualquier estado, igual que `lastOrderAt` en la respuesta, para que el filtro y la columna digan lo mismo. Es una subconsulta correlacionada sobre `ix_orders_customer(customer_id, placed_at DESC)`, como `minSpent`. Sirve para "no compran desde hace 90 días": `lastOrderTo` con esa fecha.
+- **Sin compras, el gasto es 0.** Por eso `maxSpent=200` incluye a quien nunca compró: es la respuesta correcta a "gastaron como mucho 200".
 - **`trackingKey` y `trackingValue` van juntos.** Una clave sin valor podría significar "tiene esa clave con cualquier valor", pero la guía define la búsqueda por pareja exacta. Prefiero rechazarlo con 400 a adivinar.
 - **`minSpent` es una subconsulta.** Suma las órdenes de cada cliente dentro del mismo `WHERE`, así que se combina con los demás filtros y con la paginación. Por qué elegí una subconsulta y no un `JOIN` está en [`docs/decisiones.md`](../decisiones.md).
 - **Rechazo `status=1`.** `Enum.TryParse` acepta números y lo interpretaría como `blocked`. Solo acepto los nombres.

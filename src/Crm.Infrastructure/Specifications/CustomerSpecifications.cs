@@ -20,15 +20,37 @@ public sealed class CustomerTrackingSpecification(string key, string value) : Sp
 }
 
 // Subconsulta correlacionada: por cada cliente, la suma de sus órdenes que cuentan como gasto.
-// La razón de elegirla está en docs/decisiones.md.
-public sealed class CustomerMinSpentSpecification(IQueryable<Order> orders, decimal minSpent) : Specification<Customer>
+// La razón de elegirla está en docs/decisiones.md. Un cliente sin compras gastó 0: entra con
+// maxSpent y no con un minSpent mayor que 0.
+public sealed class CustomerSpentBetweenSpecification(IQueryable<Order> orders, decimal? minSpent, decimal? maxSpent)
+    : Specification<Customer>
 {
     public override Expression<Func<Customer, bool>> ToExpression()
     {
         var source = orders;
-        var min = minSpent;
         var countsAsSpent = OrderRepository.CountsAsSpent;
-        return c => (source.Where(o => o.CustomerId == c.Id).Where(countsAsSpent).Sum(o => (decimal?)o.Total) ?? 0m) >= min;
+        Expression<Func<Customer, decimal>> spent =
+            c => source.Where(o => o.CustomerId == c.Id).Where(countsAsSpent).Sum(o => (decimal?)o.Total) ?? 0m;
+
+        // Solo los extremos presentes, como DateRange. Con los dos, Postgres calcula la suma dos veces
+        // con el índice ix_orders_customer: barato frente a lo que cuesta complicar la consulta.
+        Expression body = Expression.Constant(true);
+        if (minSpent is { } min)
+            body = Expression.AndAlso(body, Expression.GreaterThanOrEqual(spent.Body, Expression.Constant(min)));
+        if (maxSpent is { } max)
+            body = Expression.AndAlso(body, Expression.LessThanOrEqual(spent.Body, Expression.Constant(max)));
+        return Expression.Lambda<Func<Customer, bool>>(body, spent.Parameters[0]);
+    }
+}
+
+// La última compra es la orden más reciente en cualquier estado, igual que lastOrderAt del listado.
+// Un cliente sin órdenes no tiene última compra y no entra en ningún rango.
+public sealed class CustomerLastOrderBetweenSpecification(IQueryable<Order> orders, DateRange range) : Specification<Customer>
+{
+    public override Expression<Func<Customer, bool>> ToExpression()
+    {
+        var source = orders;
+        return range.Contains((Customer c) => source.Where(o => o.CustomerId == c.Id).Max(o => (DateTimeOffset?)o.PlacedAt));
     }
 }
 
@@ -58,5 +80,9 @@ internal sealed class CustomerSpecifications(CrmDbContext db) : ICustomerSpecifi
 {
     public Specification<Customer> TrackingEquals(string key, string value) => new CustomerTrackingSpecification(key, value);
 
-    public Specification<Customer> MinSpent(decimal minSpent) => new CustomerMinSpentSpecification(db.Orders, minSpent);
+    public Specification<Customer> SpentBetween(decimal? minSpent, decimal? maxSpent) =>
+        new CustomerSpentBetweenSpecification(db.Orders, minSpent, maxSpent);
+
+    public Specification<Customer> LastOrderBetween(DateTimeOffset? from, DateTimeOffset? to) =>
+        new CustomerLastOrderBetweenSpecification(db.Orders, DateRange.Create(from, to, "lastOrder"));
 }

@@ -24,7 +24,20 @@ public sealed record UpdateCustomerRequest(string? FirstName, string? LastName, 
 public sealed record ReplaceTrackingRequest(Dictionary<string, string>? Tracking);
 
 /// <summary>Filtros del listado de clientes. Todos son opcionales y se combinan con Y.</summary>
-/// <param name="Text">Busca en email, nombre y apellido, sin distinguir mayúsculas. Ejemplo: "ana".</param>
+/// <param name="Text">Busca en email, nombre y apellido a la vez, sin distinguir mayúsculas. Máximo 100 caracteres. Ejemplo: "ana".</param>
+/// <param name="Q">Búsqueda rápida, la misma del listado de órdenes: solo dígitos busca por id; con "@", por email que contenga el texto; si no, por apellido que lo contenga. Máximo 100 caracteres. Ejemplo: "gómez".</param>
+/// <param name="FirstName">El nombre contiene este texto, sin distinguir mayúsculas. Máximo 100 caracteres. Ejemplo: "ana".</param>
+/// <param name="LastName">El apellido contiene este texto, sin distinguir mayúsculas. Máximo 100 caracteres. Ejemplo: "gómez".</param>
+/// <param name="Email">El email contiene este texto, sin distinguir mayúsculas. Máximo 100 caracteres. Ejemplo: "@empresa.com".</param>
+/// <param name="Phone">El teléfono contiene estos dígitos; se ignoran espacios, guiones y signos. Ejemplo: "300 123".</param>
+/// <param name="MarketingConsent">true: solo quienes aceptan marketing; false: solo quienes no.</param>
+/// <param name="CreatedFrom">Creados desde este momento (incluido). ISO 8601 con zona. Ejemplo: "2026-12-01T00:00:00-05:00".</param>
+/// <param name="CreatedTo">Creados antes de este momento (excluido).</param>
+/// <param name="UpdatedFrom">Modificados desde este momento (incluido): perfil, etiquetas, tracking, consentimiento o direcciones.</param>
+/// <param name="UpdatedTo">Modificados antes de este momento (excluido).</param>
+/// <param name="LastOrderFrom">Última compra desde este momento (incluido). Los clientes sin órdenes no entran.</param>
+/// <param name="LastOrderTo">Última compra antes de este momento (excluido). Ejemplo: hace 90 días, para ver quién dejó de comprar.</param>
+/// <param name="MaxSpent">Solo clientes cuyo total gastado sea menor o igual a este valor. Ejemplo: 500000.</param>
 /// <param name="Tag">Nombre de una etiqueta que el cliente debe tener. Ejemplo: "vip".</param>
 /// <param name="Status">"active" o "blocked".</param>
 /// <param name="TrackingKey">Clave de tracking. Va siempre junto con trackingValue. Ejemplo: "utm_source".</param>
@@ -40,7 +53,20 @@ public sealed record CustomerSearchRequest(
     string? TrackingValue = null,
     decimal? MinSpent = null,
     int? Page = null,
-    int? PageSize = null);
+    int? PageSize = null,
+    string? Q = null,
+    string? FirstName = null,
+    string? LastName = null,
+    string? Email = null,
+    string? Phone = null,
+    bool? MarketingConsent = null,
+    DateTimeOffset? CreatedFrom = null,
+    DateTimeOffset? CreatedTo = null,
+    DateTimeOffset? UpdatedFrom = null,
+    DateTimeOffset? UpdatedTo = null,
+    DateTimeOffset? LastOrderFrom = null,
+    DateTimeOffset? LastOrderTo = null,
+    decimal? MaxSpent = null);
 
 /// <summary>Datos para agregar una dirección.</summary>
 /// <param name="Type">"shipping" (envío) o "billing" (facturación). Obligatorio.</param>

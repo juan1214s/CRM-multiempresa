@@ -9,6 +9,10 @@ public interface ICustomerSpecifications
 {
     Specification<Customer> TrackingEquals(string key, string value);
 
-    // Necesita una subconsulta sobre orders, algo que solo Infrastructure sabe construir.
-    Specification<Customer> MinSpent(decimal minSpent);
+    // Las dos necesitan una subconsulta sobre orders, algo que solo Infrastructure sabe construir.
+    // Gasto total entre los extremos presentes, ambos incluidos.
+    Specification<Customer> SpentBetween(decimal? minSpent, decimal? maxSpent);
+
+    // Última compra en [from, to). Lanza DomainException si el rango está vacío o invertido.
+    Specification<Customer> LastOrderBetween(DateTimeOffset? from, DateTimeOffset? to);
 }
