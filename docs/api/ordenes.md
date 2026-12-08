@@ -2,7 +2,7 @@
 
 Las órdenes son registros de compras que ya ocurrieron en la tienda en línea. La tienda las envía por API; el CRM no cobra, no envía y no maneja inventario. Solo recuerda qué compró cada cliente y cómo avanzó cada orden.
 
-Todas las rutas exigen `X-Api-Key`. Los errores tienen el cuerpo `{ "title": "...", "status": 400 }`.
+Todas las rutas exigen `X-Api-Key`. Los errores tienen el cuerpo `{ "title": "...", "status": 400, "traceId": "..." }`.
 
 ---
 

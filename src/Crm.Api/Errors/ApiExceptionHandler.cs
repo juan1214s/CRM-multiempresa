@@ -20,7 +20,7 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger, Tim
         };
 
         if (status == StatusCodes.Status500InternalServerError)
-            logger.LogError(exception, "Error no controlado en {Method} {Path}", context.Request.Method, context.Request.Path);
+            LogUnhandled(context, exception);
 
         // Segundos enteros hacia arriba y nunca 0: un cliente que respete el encabezado no debe
         // reintentar antes de que el bloqueo venza.
@@ -32,5 +32,15 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger, Tim
 
         await ApiProblem.WriteAsync(context, status, title, cancellationToken);
         return true;
+    }
+
+    // La cuenta se lee de CurrentAccount (scoped, ya lo llenó ApiKeyMiddleware) y no del scope de logs:
+    // UseExceptionHandler va por fuera de ApiKeyMiddleware, así que su scope ya se cerró aquí.
+    private void LogUnhandled(HttpContext context, Exception exception)
+    {
+        var current = context.RequestServices.GetService<CurrentAccount>();
+        var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? context.Request.Path.Value ?? "/";
+        ApiLog.UnhandledException(logger, exception, context.Request.Method, route,
+            current is { IsAuthenticated: true } ? current.AccountId : null, current?.UserId, RequestTrace.Id(context));
     }
 }

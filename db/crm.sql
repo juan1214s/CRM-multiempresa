@@ -25,6 +25,7 @@ CREATE TABLE users (
   invitation_token_hash varchar(64)  UNIQUE,                       -- SHA-256 hex del token de un solo uso
   invitation_expires_at timestamptz,
   last_login_at         timestamptz,
+  last_login_ip         inet,                                      -- desde dónde entró la última vez
   session_version       int          NOT NULL DEFAULT 0,           -- al subir, invalida las sesiones abiertas
   created_at            timestamptz  NOT NULL DEFAULT now()
 );
@@ -52,6 +53,7 @@ CREATE TABLE api_keys (
   prefix             varchar(16)  NOT NULL,          -- para reconocer la key en un listado
   revoked            boolean      NOT NULL DEFAULT false,
   last_used_at       timestamptz,
+  last_used_ip       inet,                          -- desde dónde se usó la última vez
   created_at         timestamptz  NOT NULL DEFAULT now()
 );
 CREATE INDEX ix_api_keys_account ON api_keys(account_id);

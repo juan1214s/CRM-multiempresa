@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace Crm.Domain;
 
 // Una persona que entra al CRM con email y contraseña. Pertenece a una sola empresa
@@ -21,6 +23,10 @@ public sealed class User : Entity, IAccountScoped
     public string? InvitationTokenHash { get; private set; }
     public DateTimeOffset? InvitationExpiresAt { get; private set; }
     public DateTimeOffset? LastLoginAt { get; private set; }
+
+    // Desde dónde entró la última vez: un admin que ve una IP desconocida sabe que debe cambiar
+    // la contraseña o desactivar al usuario. Null si nunca entró o si no se conoció la IP.
+    public IPAddress? LastLoginIp { get; private set; }
 
     // Va dentro de la cookie de sesión. Al cambiarlo, todas las sesiones abiertas del usuario
     // dejan de valer en su siguiente petición: así actúan al instante desactivar, cambiar el rol
@@ -124,7 +130,11 @@ public sealed class User : Entity, IAccountScoped
     // así se aplica igual a emails que no tienen cuenta (ver LoginThrottle).
     public bool CanLogIn() => Active && !InvitationPending;
 
-    public void RegisterLogin(DateTimeOffset now) => LastLoginAt = now;
+    public void RegisterLogin(DateTimeOffset now, IPAddress? ip)
+    {
+        LastLoginAt = now;
+        LastLoginIp = ip;
+    }
 
     private void SetInvitation(string invitationTokenHash, DateTimeOffset now)
     {

@@ -13,10 +13,11 @@ public sealed class LoggingWebhookSender(ILogger<LoggingWebhookSender> logger) :
 
     public Task<WebhookSendResult> SendAsync(WebhookRequest request, CancellationToken cancellationToken = default)
     {
-        // Sin el cuerpo: lleva datos de clientes y no debe terminar en los logs.
+        // Ni el cuerpo (datos de clientes) ni la URL completa (puede llevar un token): solo el host.
         logger.LogInformation(
-            "Webhook no enviado (sender de relleno): entrega {DeliveryId}, evento {EventType}, destino {Url}, {Bytes} bytes",
-            request.DeliveryId, request.EventType, request.Url, request.Body.Length);
+            "Webhook no enviado (sender de relleno): entrega {DeliveryId}, evento {EventType}, destino {TargetHost}, {Bytes} bytes",
+            request.DeliveryId, request.EventType, Uri.TryCreate(request.Url, UriKind.Absolute, out var uri) ? uri.Host : "(url inválida)",
+            request.Body.Length);
         return Task.FromResult(new WebhookSendResult(false, null, NotSentMessage));
     }
 }

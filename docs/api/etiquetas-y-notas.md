@@ -2,7 +2,7 @@
 
 Las etiquetas clasifican clientes ("vip", "mayorista") y sirven para buscarlos. Las notas son comentarios internos del equipo sobre un cliente. Ambas se ven en el detalle del cliente y cada cambio queda en su línea de tiempo.
 
-Todas las rutas exigen `X-Api-Key`. Los errores tienen el cuerpo `{ "title": "...", "status": 400 }`.
+Todas las rutas exigen `X-Api-Key`. Los errores tienen el cuerpo `{ "title": "...", "status": 400, "traceId": "..." }`.
 
 ---
 

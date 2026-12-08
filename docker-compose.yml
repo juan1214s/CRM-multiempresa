@@ -20,5 +20,20 @@ services:
       timeout: 3s
       retries: 10
 
+  # Panel local de OpenTelemetry: logs, métricas y trazas de la API en http://localhost:18888.
+  # Opcional (perfil "observability"), no arranca con un "docker compose up" normal:
+  #   docker compose --profile observability up -d
+  # y arrancar la API con OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 (ver docs/observabilidad.md).
+  # Sin login a propósito: solo escucha en 127.0.0.1 y es para desarrollo.
+  aspire-dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6
+    container_name: crm-aspire-dashboard
+    profiles: ["observability"]
+    environment:
+      ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+    ports:
+      - "127.0.0.1:18888:18888"   # panel web
+      - "127.0.0.1:4317:18889"    # OTLP gRPC: aquí envía la API
+
 volumes:
   crm-data:

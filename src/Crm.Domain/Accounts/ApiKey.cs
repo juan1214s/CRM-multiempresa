@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace Crm.Domain;
 
 // La key en claro nunca llega aquí: si la base se filtra, los hashes no sirven para entrar.
@@ -25,6 +27,10 @@ public sealed class ApiKey : Entity, IAccountScoped
     public string Prefix { get; private set; } = null!;
     public bool Revoked { get; private set; }
     public DateTimeOffset? LastUsedAt { get; private set; }
+
+    // Desde dónde se usó la última vez: si una key de la tienda aparece usada desde otra IP,
+    // probablemente se filtró y hay que revocarla.
+    public IPAddress? LastUsedIp { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
     // Se recibe la cuenta y no su Id porque en el alta la cuenta aún no tiene Id:
@@ -55,5 +61,9 @@ public sealed class ApiKey : Entity, IAccountScoped
 
     public void Revoke() => Revoked = true;
 
-    public void MarkUsed(DateTimeOffset when) => LastUsedAt = when.ToUniversalTime();
+    public void MarkUsed(DateTimeOffset when, IPAddress? ip)
+    {
+        LastUsedAt = when.ToUniversalTime();
+        LastUsedIp = ip;
+    }
 }

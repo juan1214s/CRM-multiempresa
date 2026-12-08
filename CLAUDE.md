@@ -24,3 +24,5 @@ Se construye un paso a la vez según la sección 6 de la guía; no avanzar hasta
 - [x] Paso 9. Pruebas finales y documentación
 - [x] Paso 10. Usuarios por empresa (login, sesión por cookie, roles admin/member, invitaciones) y gestión de API keys
   (fuera de la guía original; rama `feature/usuarios-y-api-keys`)
+- [x] Paso 11. Logs y monitoreo: logs JSON, eventos de seguridad y auditoría, traceId, OpenTelemetry, health checks
+  live/ready e IP en users/api_keys (fuera de la guía original; rama `feature/logs-y-monitoreo`, ver docs/observabilidad.md)

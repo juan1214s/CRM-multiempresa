@@ -201,3 +201,65 @@ GROUP BY o.customer_id
 **Por qué.** Una suscripción decide a qué URL salen los datos de los clientes. Al principio el grupo aceptaba cualquier key que no fuera de solo lectura. Así, una key filtrada de la tienda podía suscribir una URL propia a `*` y recibir el email y el nombre de cada cliente nuevo, sin que nadie lo notara en el dashboard. Es la misma razón por la que una key no puede crear otras keys. Se detectó al construir la pantalla de webhooks del dashboard.
 
 **Costo.** Una integración ya no puede registrarse sola sus webhooks: un admin lo hace desde el dashboard una vez. Es un paso manual y poco frecuente, a cambio de que una key filtrada no exponga datos de clientes.
+
+---
+
+## Logs JSON con el logging de .NET, sin Serilog
+
+**Decisión.** Los logs salen por consola con el formateador JSON que trae .NET (`Logging:Console:FormatterName = json`), una línea por evento. Los eventos propios se declaran con `[LoggerMessage]` en `ApiLog` y `AppLog`, cada uno con un `EventId` fijo. Los datos van en `State` con nombre propio (`State.AccountId`, `State.Email`), no solo en `Scopes`.
+
+**Por qué.** En un contenedor lo estándar es escribir a stdout y que la plataforma (CloudWatch, en AWS) recoja las líneas. El formateador JSON de .NET ya hace eso, así que Serilog sería una dependencia más sin ganar nada. `[LoggerMessage]` genera el código sin reflexión y obliga a declarar cada evento en un solo lugar, que sirve de catálogo. Los datos van en `State` porque en `Scopes` la posición de cada uno dentro del arreglo depende de qué middleware abrió el scope, y una consulta no puede depender de eso. Un detalle que descubrió una prueba: con `[LoggerMessage]`, un parámetro que no aparece en el texto del mensaje no llega al JSON, así que todos aparecen en el mensaje. El log por petición tiene demasiados campos para un mensaje legible y arma su estado a mano (`RequestLogState`).
+
+**Descartado.** Serilog con su sink de CloudWatch: ata la aplicación a AWS y duplica lo que ya hace la plataforma.
+
+---
+
+## El email y la IP se registran completos
+
+**Decisión.** Los logs de login, de rechazos y de auditoría llevan el email completo y la IP del cliente. No se enmascaran ni se reemplazan por un hash.
+
+**Por qué.** Sin ellos no se puede responder a lo que de verdad se pregunta: "¿desde dónde se intentó entrar a la cuenta de Ana?", "¿qué IP probó 300 emails?", "Luis dice que no puede entrar: ¿qué pasó?". Un email enmascarado (`a***@tienda.com`) no distingue a dos personas, y un hash obliga a calcularlo para cada búsqueda. Los secretos (contraseñas, keys, tokens) nunca se registran, y hay pruebas que lo comprueban.
+
+**Costo.** Son datos personales: el log group debe tener una retención limitada y acceso restringido (ver [observabilidad](observabilidad.md#en-aws-con-cloudwatch)).
+
+---
+
+## La última IP en `users` y `api_keys`, no en `customers`
+
+**Decisión.** `users.last_login_ip` y `api_keys.last_used_ip` (`inet`), al lado de `last_login_at` y `last_used_at`. Salen en `GET /api/users` y `GET /api/api-keys`.
+
+**Por qué.** Las IPs que llegan a la API son de quien llama: una persona con sesión o una integración con su key. Los clientes de cada empresa nunca llaman a la API (lo hace la tienda en su nombre), así que una IP en `customers` sería la del servidor de la tienda y no diría nada del cliente. Guardar solo la última IP le da al admin una señal útil en el dashboard ("esta key se usó desde una IP que no es la de la tienda") sin una tabla que crezca con cada petición; el historial completo está en los logs. `inet` y no texto: Postgres valida el formato, acepta IPv4 e IPv6 y permite buscar por red (`<<= '10.0.0.0/8'`).
+
+**Descartado.** Una tabla de historial de accesos: crecería con cada petición y repetiría lo que ya está en los logs.
+
+---
+
+## X-Forwarded-For solo desde proxies de confianza
+
+**Decisión.** `UseForwardedHeaders` reemplaza la IP de la conexión por la de `X-Forwarded-For` solo si la petición llega desde el loopback o desde una IP o red de `ForwardedHeaders:KnownProxies` / `KnownNetworks`, y solo toma el último salto.
+
+**Por qué.** Cualquier cliente puede mandar `X-Forwarded-For: 1.2.3.4`. Si se le creyera siempre, un atacante elegiría la IP que queda en los logs y en `last_login_ip`, y un futuro límite de intentos por IP se saltaría cambiando el encabezado. Detrás de un balanceador hay que configurar su red; si no, todas las IPs registradas serían la del balanceador, lo cual se nota enseguida y es mucho menos grave que confiar en cualquiera.
+
+---
+
+## OpenTelemetry solo cuando hay a dónde enviarlo
+
+**Decisión.** Trazas, métricas y logs por OTLP se registran solo si existe `OTEL_EXPORTER_OTLP_ENDPOINT`. Sin la variable, la API no carga listeners ni exportadores.
+
+**Por qué.** OpenTelemetry es el estándar: el mismo código envía a un Aspire Dashboard en local, a un ADOT Collector que reparte a CloudWatch y X-Ray en AWS, o a cualquier otro proveedor, sin tocar la aplicación. Encenderlo sin destino solo gastaría CPU en armar trazas que nadie recibe y llenaría la consola de errores de conexión. Las variables son las estándar (`OTEL_*`), así que quien opere la API no necesita leer el código para configurarla.
+
+---
+
+## Métricas sin AccountId
+
+**Decisión.** Las métricas propias (`crm.auth.logins`, `crm.auth.rejections`, `crm.webhooks.deliveries`) solo llevan etiquetas de un conjunto fijo (resultado, motivo). La empresa va en los logs y en las trazas (`crm.account_id`), nunca en una métrica.
+
+**Por qué.** Cada combinación distinta de etiquetas es una serie nueva, y en CloudWatch se paga por serie. Con `AccountId` como etiqueta, el costo crecería con cada empresa nueva. Las alarmas responden "¿hay un problema?" y para eso basta el total; "¿a quién le pasa?" se responde después en los logs.
+
+---
+
+## Health checks separados: live y ready
+
+**Decisión.** `/health/live` solo dice que el proceso responde; `/health/ready` además revisa Postgres con un límite de 3 segundos. `/health` se conserva igual que antes.
+
+**Por qué.** Son dos preguntas con respuestas distintas. Si Postgres cae, la instancia no puede atender (ready falla y el balanceador deja de mandarle tráfico), pero reiniciarla no arregla nada, así que live sigue en 200 y el orquestador no la reinicia en bucle. Se exponen con `MapGet` en lugar de `MapHealthChecks` para que salgan documentadas en Swagger como el resto. No devuelven detalles del error: el motivo va al log.

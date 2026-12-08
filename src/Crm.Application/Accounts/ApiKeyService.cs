@@ -1,4 +1,5 @@
 using Crm.Domain;
+using Microsoft.Extensions.Logging;
 
 namespace Crm.Application;
 
@@ -10,7 +11,8 @@ public sealed class ApiKeyService(
     IApiKeyHasher hasher,
     IUnitOfWork unitOfWork,
     ICurrentAccount currentAccount,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    ILogger<ApiKeyService> logger)
 {
     public async Task<CreatedApiKeyResponse> CreateAsync(CreateApiKeyRequest request, CancellationToken cancellationToken = default)
     {
@@ -20,6 +22,7 @@ public sealed class ApiKeyService(
         var (apiKey, plainKey) = ApiKeyIssuer.Issue(hasher, account, request.Name, request.ReadOnly, currentUser.UserId);
         apiKeys.Add(apiKey);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        AppLog.ApiKeyCreated(logger, apiKey.Id, apiKey.Name, apiKey.Prefix, apiKey.ReadOnly, currentUser.UserId, currentAccount.AccountId);
 
         return new CreatedApiKeyResponse(apiKey.Id, apiKey.Name, apiKey.Prefix, apiKey.ReadOnly, plainKey, apiKey.CreatedAt);
     }
@@ -37,8 +40,9 @@ public sealed class ApiKeyService(
 
         apiKey.Revoke();
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        AppLog.ApiKeyRevoked(logger, apiKey.Id, apiKey.Name, apiKey.Prefix, currentUser.UserId, currentAccount.AccountId);
     }
 
     private static ApiKeyResponse ToResponse(ApiKey k) =>
-        new(k.Id, k.Name, k.Prefix, k.ReadOnly, k.Revoked, k.LastUsedAt, k.CreatedByUserId, k.CreatedAt);
+        new(k.Id, k.Name, k.Prefix, k.ReadOnly, k.Revoked, k.LastUsedAt, k.LastUsedIp?.ToString(), k.CreatedByUserId, k.CreatedAt);
 }

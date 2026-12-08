@@ -18,7 +18,7 @@ Cómo entra una persona nueva:
 
 El primer admin de cada empresa recibe su token en la respuesta de `POST /admin/accounts` (ver [cuentas](cuentas.md)).
 
-Los errores tienen el cuerpo `{ "title": "...", "status": 400 }`. Ninguna de estas rutas levanta eventos: la línea de tiempo y los webhooks son de clientes.
+Los errores tienen el cuerpo `{ "title": "...", "status": 400, "traceId": "..." }`. Ninguna de estas rutas levanta eventos: la línea de tiempo y los webhooks son de clientes.
 
 ---
 
@@ -182,11 +182,13 @@ Sesión de un admin.
 ```json
 [
   { "id": 3, "email": "ana@tienda.com", "role": "admin", "active": true, "invitationPending": false,
-    "lastLoginAt": "2026-12-06T15:02:11+00:00", "createdAt": "2026-12-06T14:55:00+00:00" },
+    "lastLoginAt": "2026-12-06T15:02:11+00:00", "lastLoginIp": "203.0.113.5", "createdAt": "2026-12-06T14:55:00+00:00" },
   { "id": 4, "email": "luis@tienda.com", "role": "member", "active": true, "invitationPending": true,
-    "lastLoginAt": null, "createdAt": "2026-12-06T15:10:00+00:00" }
+    "lastLoginAt": null, "lastLoginIp": null, "createdAt": "2026-12-06T15:10:00+00:00" }
 ]
 ```
+
+`lastLoginAt` y `lastLoginIp` dicen cuándo y desde qué IP entró la persona por última vez (IPv4 o IPv6); se actualizan en cada login correcto y al aceptar la invitación. Si un admin ve una IP que no reconoce, puede desactivar al usuario o pedirle que cambie la contraseña. Los intentos fallidos, con su IP, quedan en los logs ([observabilidad](../observabilidad.md)).
 
 ### Errores
 

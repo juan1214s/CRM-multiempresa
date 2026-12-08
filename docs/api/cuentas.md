@@ -50,7 +50,7 @@ La key se llama "Clave inicial". El token se le entrega al administrador para qu
 | 409 | Ya existe un usuario con `ownerEmail`. No se crea nada. |
 | 503 | El servidor no tiene `Admin:Key` configurada (es el valor por defecto en `appsettings.json`). |
 
-Todos los errores tienen el cuerpo `{ "title": "...", "status": 400 }`.
+Todos los errores tienen el cuerpo `{ "title": "...", "status": 400, "traceId": "..." }`.
 
 ### Eventos que levanta
 Ninguno. La línea de tiempo y los webhooks son de clientes; el alta de una empresa no le pertenece a ningún cliente ni a ninguna suscripción, porque la empresa aún no tiene suscripciones.
@@ -153,11 +153,13 @@ Lista las keys de la empresa, activas primero. Nunca incluye la key ni su hash.
 ```json
 [
   { "id": 4, "name": "Reportes", "prefix": "crm_Q2xhdmVT", "readOnly": true, "revoked": false,
-    "lastUsedAt": null, "createdByUserId": 3, "createdAt": "2026-12-06T15:20:00+00:00" },
+    "lastUsedAt": null, "lastUsedIp": null, "createdByUserId": 3, "createdAt": "2026-12-06T15:20:00+00:00" },
   { "id": 1, "name": "Clave inicial", "prefix": "crm_NokvYi41", "readOnly": false, "revoked": false,
-    "lastUsedAt": "2026-12-06T15:01:00+00:00", "createdByUserId": null, "createdAt": "2026-12-06T14:55:00+00:00" }
+    "lastUsedAt": "2026-12-06T15:01:00+00:00", "lastUsedIp": "203.0.113.5", "createdByUserId": null, "createdAt": "2026-12-06T14:55:00+00:00" }
 ]
 ```
+
+`lastUsedAt` y `lastUsedIp` dicen cuándo y desde qué IP se usó la key por última vez (IPv4 o IPv6). Si una key de la tienda aparece usada desde una IP que no es la de la tienda, probablemente se filtró y conviene revocarla. El historial completo de usos está en los logs ([observabilidad](../observabilidad.md)).
 
 ### DELETE /api/api-keys/{id}
 

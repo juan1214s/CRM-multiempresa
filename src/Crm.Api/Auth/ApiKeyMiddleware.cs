@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Crm.Application;
 
 namespace Crm.Api;
@@ -5,7 +6,8 @@ namespace Crm.Api;
 // Único punto que decide de qué empresa es cada petición a /api. Acepta dos credenciales:
 // la API key (integraciones) o la cookie de sesión (personas en el dashboard).
 // Si llegan las dos, manda la API key: es la que eligió explícitamente quien hizo la petición.
-public sealed class ApiKeyMiddleware(RequestDelegate next)
+// Cada rechazo deja un Warning con el motivo y la IP (nunca la key): en volumen es alguien probando credenciales.
+public sealed class ApiKeyMiddleware(RequestDelegate next, CrmMetrics metrics, ILogger<ApiKeyMiddleware> logger)
 {
     public const string HeaderName = "X-Api-Key";
     private static readonly PathString ProtectedPrefix = "/api";
@@ -21,27 +23,31 @@ public sealed class ApiKeyMiddleware(RequestDelegate next)
             return;
         }
 
+        var clientIp = ClientAddress.Of(context);
         var apiKeyHeader = context.Request.Headers[HeaderName];
         if (!string.IsNullOrWhiteSpace(apiKeyHeader))
         {
-            var apiKey = await authenticator.AuthenticateAsync(apiKeyHeader, context.RequestAborted);
+            var apiKey = await authenticator.AuthenticateAsync(apiKeyHeader, clientIp, context.RequestAborted);
             if (apiKey is null)
             {
-                await ApiProblem.WriteAsync(context, StatusCodes.Status401Unauthorized,
-                    "API key ausente, desconocida o revocada.", context.RequestAborted);
+                await RejectAsync(context, StatusCodes.Status401Unauthorized, "invalid_api_key",
+                    "API key ausente, desconocida o revocada.");
                 return;
             }
 
             // Se aplica aquí y no en cada endpoint: una ruta nueva queda protegida sin que nadie se acuerde.
             if (apiKey.ReadOnly && !HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method))
             {
+                metrics.AuthRejected("read_only_key");
+                ApiLog.ReadOnlyKeyRejected(logger, apiKey.Id, context.Request.Method, context.Request.Path.Value ?? "/",
+                    apiKey.AccountId, clientIp?.ToString());
                 await ApiProblem.WriteAsync(context, StatusCodes.Status403Forbidden,
                     "Esta API key es de solo lectura: solo permite consultas GET.", context.RequestAborted);
                 return;
             }
 
-            currentAccount.Set(apiKey.AccountId);
-            await next(context);
+            currentAccount.Set(apiKey);
+            await NextWithScopeAsync(context, currentAccount);
             return;
         }
 
@@ -53,17 +59,44 @@ public sealed class ApiKeyMiddleware(RequestDelegate next)
                 // Usuario desactivado, rol o contraseña cambiados: se borra la cookie para que
                 // el dashboard vuelva al login en lugar de reintentar con una sesión muerta.
                 await SessionCookie.SignOutAsync(context);
-                await ApiProblem.WriteAsync(context, StatusCodes.Status401Unauthorized,
-                    "La sesión ya no es válida: inicia sesión de nuevo.", context.RequestAborted);
+                await RejectAsync(context, StatusCodes.Status401Unauthorized, "invalid_session",
+                    "La sesión ya no es válida: inicia sesión de nuevo.");
                 return;
             }
 
             currentAccount.Set(session);
-            await next(context);
+            await NextWithScopeAsync(context, currentAccount);
             return;
         }
 
-        await ApiProblem.WriteAsync(context, StatusCodes.Status401Unauthorized,
-            "Falta la API key (X-Api-Key) o la sesión.", context.RequestAborted);
+        await RejectAsync(context, StatusCodes.Status401Unauthorized, "missing_credentials",
+            "Falta la API key (X-Api-Key) o la sesión.");
+    }
+
+    // El scope pone la cuenta y el usuario en todo log que se escriba durante la petición
+    // (un warning de EF, un error de un servicio), aunque ese log no los conozca.
+    // Las etiquetas hacen lo mismo con la traza de OpenTelemetry: permiten buscar "las peticiones lentas
+    // de la cuenta 42". En trazas sí se puede (cada una se guarda aparte); en métricas no, por el costo.
+    private async Task NextWithScopeAsync(HttpContext context, CurrentAccount current)
+    {
+        Activity.Current?.SetTag("crm.account_id", current.AccountId);
+        Activity.Current?.SetTag("crm.auth_kind", current.AuthKind);
+
+        using (logger.BeginScope(new Dictionary<string, object?>
+        {
+            ["AccountId"] = current.AccountId,
+            ["UserId"] = current.UserId,
+            ["ApiKeyId"] = current.ApiKeyId
+        }))
+        {
+            await next(context);
+        }
+    }
+
+    private Task RejectAsync(HttpContext context, int status, string reason, string title)
+    {
+        metrics.AuthRejected(reason);
+        ApiLog.AuthRejected(logger, context.Request.Method, context.Request.Path.Value ?? "/", reason, ClientAddress.Text(context));
+        return ApiProblem.WriteAsync(context, status, title, context.RequestAborted);
     }
 }

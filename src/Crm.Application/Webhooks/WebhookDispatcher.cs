@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Crm.Domain;
+using Microsoft.Extensions.Logging;
 
 namespace Crm.Application;
 
@@ -10,7 +11,9 @@ public sealed class WebhookDispatcher(
     IWebhookSigner signer,
     IWebhookSender sender,
     IUnitOfWork unitOfWork,
-    TimeProvider clock)
+    TimeProvider clock,
+    CrmMetrics metrics,
+    ILogger<WebhookDispatcher> logger)
 {
     private static readonly JsonSerializerOptions BodyJsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -38,13 +41,41 @@ public sealed class WebhookDispatcher(
             {
                 // Un receptor caído o un timeout no deben tumbar el lote: cuenta como un intento fallido
                 // y la entrega se reintenta más tarde. La cancelación sí se respeta (el proceso se detiene).
+                // La excepción va al log: sin ella no se sabría por qué falla un receptor.
+                AppLog.WebhookSenderError(logger, ex, delivery.Id, delivery.Event.Type, AppLog.HostOf(request.Url),
+                    delivery.Attempt + 1, delivery.Subscription.AccountId);
                 delivery.MarkFailed(null, ex.Message, now);
             }
+
+            Record(delivery, request.Url);
         }
 
         if (due.Count > 0)
             await unitOfWork.SaveChangesAsync(cancellationToken);
         return due.Count;
+    }
+
+    // Un log y una métrica por intento. Nunca el cuerpo: lleva datos de clientes.
+    private void Record(WebhookDelivery delivery, string url)
+    {
+        var host = AppLog.HostOf(url);
+        var accountId = delivery.Subscription.AccountId;
+        switch (delivery.Status)
+        {
+            case WebhookDeliveryStatus.Delivered:
+                AppLog.WebhookDelivered(logger, delivery.Id, delivery.Event.Type, host, delivery.ResponseCode, delivery.Attempt, accountId);
+                metrics.WebhookDelivery("delivered");
+                break;
+            case WebhookDeliveryStatus.Failed:
+                AppLog.WebhookExhausted(logger, delivery.Id, delivery.Event.Type, host, delivery.ResponseCode, delivery.Attempt, accountId);
+                metrics.WebhookDelivery("exhausted");
+                break;
+            default:
+                AppLog.WebhookFailed(logger, delivery.Id, delivery.Event.Type, host, delivery.ResponseCode, delivery.Attempt,
+                    delivery.NextRetryAt, accountId);
+                metrics.WebhookDelivery("retrying");
+                break;
+        }
     }
 
     // El id es el del evento y no el de la entrega: si un receptor recibe el mismo aviso

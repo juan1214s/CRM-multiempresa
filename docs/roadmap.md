@@ -34,12 +34,12 @@ Pendiente:
 - `author` en las notas y `assignedTo` en las tareas pasan a ser el usuario autenticado en lugar de texto libre.
 - Envío de invitaciones y "olvidé mi contraseña" por correo (por ejemplo con SES).
 - Segundo factor (TOTP) para los admins.
-- Límite de intentos por IP en `/auth/login` (hoy el límite es por email: frena a quien ataca una cuenta, no a quien prueba muchos emails desde la misma IP). Necesita antes `UseForwardedHeaders`: detrás del balanceador, todas las peticiones llegan con la IP del balanceador y un límite por IP bloquearía a todos a la vez.
+- Límite de intentos por IP en `/auth/login` (hoy el límite es por email: frena a quien ataca una cuenta, no a quien prueba muchos emails desde la misma IP). `UseForwardedHeaders` ya está, y los logins fallidos ya quedan registrados con su IP (ver [observabilidad](observabilidad.md)): falta el límite en sí.
 
 ## 5. Operación
 
 - **Rate limiting por API key** con el middleware integrado de ASP.NET Core.
-- **Observabilidad:** OpenTelemetry con trazas por petición, y métricas de entregas pendientes y fallidas.
+- **Observabilidad ✅** Logs JSON, eventos de seguridad y auditoría, `traceId` en cada respuesta, OpenTelemetry (trazas, métricas, logs), health checks `live`/`ready` y última IP de usuarios y keys ([observabilidad](observabilidad.md)). Falta: una métrica de entregas de webhook pendientes (un gauge que consulte la base) y desplegar el ADOT Collector y las alarmas cuando exista la infraestructura en AWS.
 - **Limpieza del outbox:** archivar o borrar entregas `delivered` viejas para que la tabla no crezca sin fin.
 - **CI:** compilar, probar (Testcontainers funciona en GitHub Actions) y revisar dependencias en cada push.
 

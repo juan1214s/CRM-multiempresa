@@ -21,7 +21,9 @@ public sealed record CreatedApiKeyResponse(long Id, string Name, string Prefix, 
 /// <param name="ReadOnly">Si solo permite consultas GET.</param>
 /// <param name="Revoked">Si ya no sirve para entrar.</param>
 /// <param name="LastUsedAt">Último uso. Null si nunca se usó.</param>
+/// <param name="LastUsedIp">IP desde la que se usó la última vez (IPv4 o IPv6). Null si nunca se usó. Ejemplo: "203.0.113.5".</param>
 /// <param name="CreatedByUserId">Usuario que la creó. Null en la clave inicial del alta.</param>
 /// <param name="CreatedAt">Fecha de creación.</param>
 public sealed record ApiKeyResponse(
-    long Id, string Name, string Prefix, bool ReadOnly, bool Revoked, DateTimeOffset? LastUsedAt, long? CreatedByUserId, DateTimeOffset CreatedAt);
+    long Id, string Name, string Prefix, bool ReadOnly, bool Revoked, DateTimeOffset? LastUsedAt, string? LastUsedIp,
+    long? CreatedByUserId, DateTimeOffset CreatedAt);

@@ -19,6 +19,7 @@ public static class DependencyInjection
         services.AddScoped<WebhookService>();
         services.AddScoped<WebhookDispatcher>();
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<CrmMetrics>();
         return services;
     }
 }

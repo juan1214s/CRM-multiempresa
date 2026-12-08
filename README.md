@@ -13,8 +13,9 @@ Es un proyecto de portafolio: además de funcionar, cada decisión está explica
 - **Tareas** sobre clientes.
 - **Órdenes** que envía la tienda: idempotentes por `externalId`, con validación de totales en `decimal`, máquina de estados y resumen de gasto por cliente calculado en la base.
 - **Webhooks** con patrón *outbox*: suscripciones, entregas pendientes, firma HMAC-SHA256, reintentos con espera creciente y un despachador. Solo un admin con sesión gestiona las suscripciones; con API key responden 403. El envío HTTP real queda fuera de alcance: hoy un sender de relleno solo escribe en el log.
+- **Observabilidad.** Logs JSON con un registro por petición (empresa, ruta, código, duración, IP), eventos de seguridad y auditoría con `EventId` fijos, y un `traceId` en cada respuesta que lleva al log y a la traza exactos. OpenTelemetry (trazas con cada consulta SQL y métricas) cuando se configura un collector, health checks `live`/`ready`, y la última IP de cada usuario y cada API key guardada en la base. Ver [`docs/observabilidad.md`](docs/observabilidad.md).
 - **Swagger** con todas las rutas, sus respuestas posibles y el botón "Authorize".
-- **315 pruebas**: unitarias e integración con Testcontainers.
+- **364 pruebas**: unitarias e integración con Testcontainers.
 
 ## Stack
 
@@ -35,7 +36,9 @@ dotnet run --project src/Crm.Api --urls http://localhost:5207
 
 Swagger queda en http://localhost:5207/swagger (solo en Desarrollo). Para probar las rutas de `/api`, pulsa **Authorize** y pega la API key, o inicia sesión con `POST /auth/login`: la cookie queda en el navegador y Swagger la envía sola.
 
-`GET /health` responde `200 {"status":"ok"}` si el proceso está vivo. No exige API key ni sesión, para que un balanceador o Docker puedan consultarlo, y no revisa la base: solo dice que la API responde.
+`GET /health/live` (y `GET /health`, que se conserva igual) responde `200 {"status":"ok"}` si el proceso está vivo, sin revisar la base. `GET /health/ready` además revisa Postgres y responde 503 si no contesta en 3 segundos: es el que debe usar el balanceador. Ninguna exige API key ni sesión.
+
+Toda respuesta lleva el encabezado `X-Trace-Id`, y todo error lo repite en el cuerpo (`{ "title", "status", "traceId" }`): con él se encuentra la petición en los logs. Para ver logs, trazas y métricas en local con el Aspire Dashboard, ver [`docs/observabilidad.md`](docs/observabilidad.md#en-local-con-el-aspire-dashboard).
 
 ### Configuración
 
@@ -46,6 +49,11 @@ Swagger queda en http://localhost:5207/swagger (solo en Desarrollo). Para probar
 | `Webhooks:DispatcherEnabled` | `appsettings.json` | `false`. Con el sender de relleno, encenderlo solo gastaría intentos y llevaría las entregas a `failed` sin enviar nada. |
 | `Webhooks:PollIntervalSeconds` | `appsettings.json` | `30`. Cada cuántos segundos busca entregas pendientes el despachador (mínimo 1). |
 | `Webhooks:BatchSize` | `appsettings.json` | `50`. Cuántas entregas procesa en cada vuelta. |
+| `Logging:Console:FormatterName` | `appsettings.json` / `appsettings.Development.json` | `json` (una línea JSON por log, para CloudWatch); `simple` en Desarrollo. |
+| `ForwardedHeaders:KnownProxies` / `KnownNetworks` | `appsettings.json` | Vacías: solo se cree `X-Forwarded-For` si viene del loopback. Detrás de un balanceador, su IP o el CIDR de su red; si no, la IP de los logs y de la base es la del balanceador. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Variable de entorno | Sin valor: OpenTelemetry apagado. Con `http://localhost:4317`, envía trazas, métricas y logs a ese collector. |
+| `OTEL_SERVICE_NAME` | Variable de entorno | `crm-api`. |
+| `Observability:TraceSampleRatio` | `appsettings.json` | `1.0`. Fracción de trazas que se guardan (de 0 a 1). |
 
 Para usar otra base sin tocar archivos del repositorio:
 
@@ -132,6 +140,7 @@ Las dependencias solo apuntan hacia el dominio: Application declara las interfac
 |---|---|
 | [`docs/arquitectura.md`](docs/arquitectura.md) | Capas, flujo de una petición, cómo se guardan los eventos y dónde está cada patrón de diseño. |
 | [`docs/decisiones.md`](docs/decisiones.md) | Qué se eligió, qué se descartó y por qué. |
+| [`docs/observabilidad.md`](docs/observabilidad.md) | Logs, catálogo de eventos, métricas, trazas, health checks, cómo verlo en local y en CloudWatch, consultas y alarmas. |
 | [`docs/roadmap.md`](docs/roadmap.md) | Qué falta y en qué orden lo haría. |
 | [`docs/api/`](docs/api/) | Una guía por área: [cuentas y API keys](docs/api/cuentas.md), [usuarios y sesión](docs/api/usuarios-y-sesion.md), [clientes](docs/api/clientes.md), [línea de tiempo](docs/api/linea-de-tiempo.md), [etiquetas y notas](docs/api/etiquetas-y-notas.md), [tareas](docs/api/tareas.md), [órdenes](docs/api/ordenes.md) y [webhooks](docs/api/webhooks.md). |
 

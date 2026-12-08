@@ -51,11 +51,12 @@ sequenceDiagram
     DB-->>C: 200 ["vip"]
 ```
 
-1. **`ApiKeyMiddleware`** solo actúa en `/api`. Calcula el SHA-256 de `X-Api-Key`, busca una key activa y guarda su cuenta en `CurrentAccount`, un servicio con vida por petición. Sin key válida responde 401 y la petición no sigue. Si no llega key, usa la cookie de sesión (ver [Autenticación](#autenticación)).
+0. **Antes de todo**, `UseForwardedHeaders` pone en `RemoteIpAddress` la IP real del cliente (solo si la petición viene de un proxy de confianza) y `RequestLoggingMiddleware` empieza a medir: al terminar escribe un log con la ruta, el código, la duración, la empresa y la IP, y agrega el encabezado `X-Trace-Id`. Va por fuera del manejador de excepciones para ver también los 500. Detalles en [observabilidad](observabilidad.md).
+1. **`ApiKeyMiddleware`** solo actúa en `/api`. Calcula el SHA-256 de `X-Api-Key`, busca una key activa y guarda su cuenta en `CurrentAccount`, un servicio con vida por petición. Sin key válida responde 401, registra el rechazo con su motivo y la IP, y la petición no sigue. Si no llega key, usa la cookie de sesión (ver [Autenticación](#autenticación)). Con la cuenta resuelta, abre un scope de logs y etiqueta la traza con `AccountId`, para que todo lo que se registre después diga de qué empresa era.
 2. **El endpoint** solo traduce HTTP: recibe el DTO, llama al servicio y elige el código de respuesta. No tiene lógica de negocio.
 3. **El servicio** carga el aggregate con el repositorio, llama a sus métodos y guarda con `IUnitOfWork`. Nunca escribe eventos: los levanta el dominio y los recoge el DbContext.
 4. **El dominio** valida. Si una regla no se cumple lanza `DomainException`.
-5. **`ApiExceptionHandler`** convierte las excepciones en respuestas con un solo formato `{ title, status }`: `DomainException` → 400, `NotFoundException` → 404, `ConflictException` → 409, `TooManyAttemptsException` → 429 con el encabezado `Retry-After`, cualquier otra → 500 con mensaje genérico y el detalle en el log.
+5. **`ApiExceptionHandler`** convierte las excepciones en respuestas con un solo formato `{ title, status, traceId }`: `DomainException` → 400, `NotFoundException` → 404, `ConflictException` → 409, `TooManyAttemptsException` → 429 con el encabezado `Retry-After`, cualquier otra → 500 con mensaje genérico y el detalle en el log.
 
 ---
 
@@ -132,7 +133,8 @@ flowchart TD
 | Strategy | `IApiKeyHasher`, `IWebhookSigner`, `IPasswordHasher` | Cambiar el algoritmo sin tocar a quien lo usa. |
 | Adapter | `IWebhookSender`: `LoggingWebhookSender` hoy, el sender HTTP más adelante. `IdentityPasswordHasher` envuelve el `PasswordHasher` de ASP.NET Core Identity | Quien lo usa no depende de la librería ni del medio. |
 | Endpoint filters | `RequireUserSession()`, `RequireAdmin()` | Los permisos se declaran en la ruta, no con un `if` dentro de cada handler. |
-| Dependency Injection | `AddApplication`, `AddInfrastructure` y `Program.cs` como único punto de composición | Las piezas se conectan en un solo lugar. |
+| Middleware (cadena de responsabilidad) | `RequestLoggingMiddleware`, `ApiKeyMiddleware` | Lo que aplica a toda petición (medir y registrar, autenticar) se hace una vez y no en cada endpoint. |
+| Dependency Injection | `AddApplication`, `AddInfrastructure`, `AddCrmHealthChecks`, `AddOpenTelemetryIfConfigured` y `Program.cs` como único punto de composición | Las piezas se conectan en un solo lugar. |
 
 ---
 
