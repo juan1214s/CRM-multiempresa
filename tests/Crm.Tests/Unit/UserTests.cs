@@ -169,13 +169,14 @@ public class UserTests
     }
 
     [Fact]
-    public void RegisterLogin_RecordsTime()
+    public void RegisterLogin_RecordsTimeAndIp()
     {
         var user = NewActive();
 
-        user.RegisterLogin(Now.AddMinutes(1));
+        user.RegisterLogin(Now.AddMinutes(1), System.Net.IPAddress.Parse("203.0.113.5"));
 
         Assert.Equal(Now.AddMinutes(1), user.LastLoginAt);
+        Assert.Equal(System.Net.IPAddress.Parse("203.0.113.5"), user.LastLoginIp);
     }
 
     [Fact]

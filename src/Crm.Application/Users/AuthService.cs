@@ -1,4 +1,6 @@
+using System.Net;
 using Crm.Domain;
+using Microsoft.Extensions.Logging;
 
 namespace Crm.Application;
 
@@ -9,7 +11,8 @@ public sealed class AuthService(
     IApiKeyHasher tokenHasher,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
-    TimeProvider clock)
+    TimeProvider clock,
+    ILogger<AuthService> logger)
 {
     // Se verifica contra este hash cuando el email no existe, para que la respuesta tarde lo mismo
     // que con un email real: si no, midiendo el tiempo se podría saber qué emails tienen cuenta.
@@ -20,7 +23,9 @@ public sealed class AuthService(
     // - TooManyAttemptsException (429) si el email agotó sus intentos, exista o no;
     // - null (401) para todo lo demás (email desconocido, contraseña errónea, desactivado,
     //   invitación pendiente): distinguirlos daría pistas a quien prueba credenciales.
-    public async Task<LoginResult?> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
+    // clientIp queda en users.last_login_ip y en los logs de seguridad: con ella se ve desde dónde
+    // se prueban contraseñas y desde dónde entró cada persona.
+    public async Task<LoginResult?> LoginAsync(LoginRequest request, IPAddress? clientIp, CancellationToken cancellationToken = default)
     {
         var email = User.NormalizeEmail(request.Email);
         User.EnsureLoginPassword(request.Password);
@@ -31,39 +36,60 @@ public sealed class AuthService(
         // emails con y sin cuenta, y los intentos simultáneos no se cuelan.
         var lockedUntil = await loginAttempts.RegisterAttemptAsync(email, now, cancellationToken);
         if (lockedUntil is not null)
+        {
+            AppLog.LoginLocked(logger, email, lockedUntil.Value, clientIp);
             throw new TooManyAttemptsException(lockedUntil.Value);
+        }
 
         var user = await users.FindByEmailAsync(email, cancellationToken);
         if (user is null || !user.CanLogIn())
         {
             passwordHasher.Verify(_dummyHash ??= passwordHasher.Hash("contraseña de relleno"), password);
+            AppLog.LoginFailed(logger, email, FailureReason(user), clientIp);
             return null;
         }
 
         if (!passwordHasher.Verify(user.PasswordHash!, password))
+        {
+            AppLog.LoginFailed(logger, email, "wrong_password", clientIp);
             return null;
+        }
 
-        user.RegisterLogin(now);
+        user.RegisterLogin(now, clientIp);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await loginAttempts.ResetAsync(email, cancellationToken);
+        AppLog.LoginSucceeded(logger, email, user.Id, user.AccountId, clientIp);
         return ToResult(user);
     }
 
-    public async Task<LoginResult> AcceptInvitationAsync(AcceptInvitationRequest request, CancellationToken cancellationToken = default)
+    // Solo para el log: el cliente recibe el mismo 401 en todos los casos.
+    private static string FailureReason(User? user) => user switch
+    {
+        null => "unknown_email",
+        { Active: false } => "inactive",
+        _ => "invitation_pending"
+    };
+
+    public async Task<LoginResult> AcceptInvitationAsync(
+        AcceptInvitationRequest request, IPAddress? clientIp, CancellationToken cancellationToken = default)
     {
         User.EnsureValidPassword(request.Password);
         var user = string.IsNullOrWhiteSpace(request.Token)
             ? null
             : await users.FindByInvitationTokenHashAsync(tokenHasher.Hash(request.Token.Trim()), cancellationToken);
         if (user is null)
+        {
+            AppLog.InvitationRejected(logger, clientIp);
             throw new DomainException("La invitación no es válida o ya venció.");
+        }
 
         var now = clock.GetUtcNow();
         user.AcceptInvitation(passwordHasher.Hash(request.Password!), now);
-        user.RegisterLogin(now);
+        user.RegisterLogin(now, clientIp);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         // Una contraseña recién fijada empieza sin intentos fallidos acumulados.
         await loginAttempts.ResetAsync(user.Email, cancellationToken);
+        AppLog.InvitationAccepted(logger, user.Email, user.Id, user.AccountId, clientIp);
         return ToResult(user);
     }
 
@@ -84,11 +110,15 @@ public sealed class AuthService(
         var user = await users.GetByIdAsync(currentUser.UserId ?? 0, cancellationToken)
             ?? throw new NotFoundException("El usuario no existe.");
         if (user.PasswordHash is null || !passwordHasher.Verify(user.PasswordHash, request.CurrentPassword ?? ""))
+        {
+            AppLog.PasswordChangeRejected(logger, user.Email, user.Id, user.AccountId);
             throw new DomainException("La contraseña actual no es correcta.");
+        }
         User.EnsureValidPassword(request.NewPassword);
 
         user.ChangePassword(passwordHasher.Hash(request.NewPassword!));
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        AppLog.PasswordChanged(logger, user.Email, user.Id, user.AccountId);
         return ToSession(user);
     }
 

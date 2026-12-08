@@ -1,4 +1,5 @@
 using Crm.Domain;
+using Microsoft.Extensions.Logging;
 
 namespace Crm.Application;
 
@@ -6,7 +7,9 @@ public sealed class WebhookService(
     IWebhookSubscriptionRepository subscriptions,
     IWebhookDeliveryRepository deliveries,
     IUnitOfWork unitOfWork,
-    ICurrentAccount currentAccount)
+    ICurrentAccount currentAccount,
+    ICurrentUser currentUser,
+    ILogger<WebhookService> logger)
 {
     public const int DefaultTake = 50;
     public const int MaxTake = 200;
@@ -16,6 +19,8 @@ public sealed class WebhookService(
         var subscription = WebhookSubscription.Create(currentAccount.AccountId, request.Url, request.EventTypes);
         subscriptions.Add(subscription);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        AppLog.WebhookSubscriptionCreated(logger, subscription.Id, AppLog.HostOf(subscription.Url),
+            string.Join(",", subscription.EventTypes), currentUser.UserId, currentAccount.AccountId);
         return new CreatedSubscriptionResponse(subscription.Id, subscription.Url, subscription.EventTypes, subscription.Secret, subscription.CreatedAt);
     }
 
@@ -30,6 +35,8 @@ public sealed class WebhookService(
             ?? throw new NotFoundException($"No existe la suscripción {id}.");
         subscription.Deactivate();
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        AppLog.WebhookSubscriptionDeactivated(logger, subscription.Id, AppLog.HostOf(subscription.Url),
+            currentUser.UserId, currentAccount.AccountId);
     }
 
     public async Task<IReadOnlyList<DeliveryResponse>> ListDeliveriesAsync(DeliverySearchRequest search, CancellationToken cancellationToken = default)

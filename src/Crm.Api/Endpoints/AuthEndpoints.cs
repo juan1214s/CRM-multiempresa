@@ -58,7 +58,7 @@ public static class AuthEndpoints
     private static async Task<IResult> LoginAsync(
         LoginRequest request, HttpContext context, AuthService auth, CancellationToken cancellationToken)
     {
-        var result = await auth.LoginAsync(request, cancellationToken);
+        var result = await auth.LoginAsync(request, ClientAddress.Of(context), cancellationToken);
         if (result is null)
             return ApiProblem.Result(StatusCodes.Status401Unauthorized, "Email o contraseña incorrectos.");
 
@@ -75,7 +75,7 @@ public static class AuthEndpoints
     private static async Task<IResult> AcceptInvitationAsync(
         AcceptInvitationRequest request, HttpContext context, AuthService auth, CancellationToken cancellationToken)
     {
-        var result = await auth.AcceptInvitationAsync(request, cancellationToken);
+        var result = await auth.AcceptInvitationAsync(request, ClientAddress.Of(context), cancellationToken);
         await SessionCookie.SignInAsync(context, result.Session);
         return Results.Ok(result.Me);
     }

@@ -1,4 +1,5 @@
 using Crm.Domain;
+using Microsoft.Extensions.Logging;
 
 namespace Crm.Application;
 
@@ -11,7 +12,9 @@ public sealed class UserService(
     IApiKeyHasher hasher,
     IUnitOfWork unitOfWork,
     ICurrentAccount currentAccount,
-    TimeProvider clock)
+    ICurrentUser currentUser,
+    TimeProvider clock,
+    ILogger<UserService> logger)
 {
     private const string RoleError = "El rol debe ser admin o member.";
 
@@ -29,6 +32,7 @@ public sealed class UserService(
 
         users.Add(user);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        AppLog.UserInvited(logger, user.Email, EnumText.ToText(user.Role), user.Id, currentUser.UserId, currentAccount.AccountId);
         return Invitations.ToResponse(user, token);
     }
 
@@ -37,6 +41,7 @@ public sealed class UserService(
         var user = await GetAsync(id, cancellationToken);
         var newRole = request.Role is null ? user.Role : EnumText.Parse<UserRole>(request.Role, RoleError);
         var newActive = request.Active ?? user.Active;
+        var (oldRole, oldActive) = (user.Role, user.Active);
 
         // Sin al menos un admin activo, nadie podría volver a crear keys ni invitar a nadie.
         var losesAdmin = user is { Active: true, Role: UserRole.Admin } && (newRole != UserRole.Admin || !newActive);
@@ -50,6 +55,8 @@ public sealed class UserService(
             user.Deactivate();
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        AppLog.UserUpdated(logger, user.Id, user.Email, EnumText.ToText(oldRole), oldActive,
+            EnumText.ToText(user.Role), user.Active, currentUser.UserId, currentAccount.AccountId);
         return ToResponse(user);
     }
 
@@ -62,6 +69,7 @@ public sealed class UserService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
         // Restablecer el acceso también quita el bloqueo por intentos fallidos.
         await loginAttempts.ResetAsync(user.Email, cancellationToken);
+        AppLog.InvitationReissued(logger, user.Email, user.Id, currentUser.UserId, currentAccount.AccountId);
         return Invitations.ToResponse(user, token);
     }
 
@@ -69,5 +77,5 @@ public sealed class UserService(
         await users.GetByIdAsync(id, cancellationToken) ?? throw new NotFoundException("El usuario no existe.");
 
     private static UserResponse ToResponse(User u) =>
-        new(u.Id, u.Email, EnumText.ToText(u.Role), u.Active, u.InvitationPending, u.LastLoginAt, u.CreatedAt);
+        new(u.Id, u.Email, EnumText.ToText(u.Role), u.Active, u.InvitationPending, u.LastLoginAt, u.LastLoginIp?.ToString(), u.CreatedAt);
 }

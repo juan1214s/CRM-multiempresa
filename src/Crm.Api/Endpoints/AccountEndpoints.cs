@@ -44,14 +44,23 @@ public static class AccountEndpoints
         [FromHeader(Name = AdminHeaderName)] string? adminKey,
         IConfiguration configuration,
         AccountService accounts,
+        HttpContext context,
+        ILogger<AccountService> logger,
         CancellationToken cancellationToken)
     {
         var configuredKey = configuration["Admin:Key"];
         if (string.IsNullOrEmpty(configuredKey))
+        {
+            ApiLog.AdminKeyNotConfigured(logger, ClientAddress.Text(context));
             return ApiProblem.Result(StatusCodes.Status503ServiceUnavailable, "El alta de empresas está desactivada: falta Admin:Key.");
+        }
 
+        // Esta clave da de alta empresas: cualquier intento fallido merece quedar registrado con su IP.
         if (!AdminKeyMatches(adminKey, configuredKey))
+        {
+            ApiLog.AdminKeyRejected(logger, context.Request.Path.Value ?? "/", ClientAddress.Text(context));
             return ApiProblem.Result(StatusCodes.Status401Unauthorized, "Clave de administración ausente o incorrecta.");
+        }
 
         var created = await accounts.CreateAsync(request, cancellationToken);
         return Results.Created("/api/me", created);

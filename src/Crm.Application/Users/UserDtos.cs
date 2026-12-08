@@ -47,9 +47,11 @@ public sealed record UpdateUserRequest(string? Role = null, bool? Active = null)
 /// <param name="Active">Si puede entrar.</param>
 /// <param name="InvitationPending">true mientras no haya aceptado su invitación y fijado contraseña.</param>
 /// <param name="LastLoginAt">Último inicio de sesión. Null si nunca entró.</param>
+/// <param name="LastLoginIp">IP desde la que inició sesión la última vez (IPv4 o IPv6). Null si nunca entró. Ejemplo: "203.0.113.5".</param>
 /// <param name="CreatedAt">Fecha en que se le invitó.</param>
 public sealed record UserResponse(
-    long Id, string Email, string Role, bool Active, bool InvitationPending, DateTimeOffset? LastLoginAt, DateTimeOffset CreatedAt);
+    long Id, string Email, string Role, bool Active, bool InvitationPending, DateTimeOffset? LastLoginAt, string? LastLoginIp,
+    DateTimeOffset CreatedAt);
 
 // Lo que el middleware necesita para dar por buena una petición con cookie de sesión.
 public sealed record UserSession(long UserId, long AccountId, UserRole Role, int SessionVersion);

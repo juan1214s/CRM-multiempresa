@@ -1,4 +1,5 @@
 using Crm.Domain;
+using Microsoft.Extensions.Logging;
 
 namespace Crm.Application;
 
@@ -10,7 +11,8 @@ public sealed class AccountService(
     IUnitOfWork unitOfWork,
     ICurrentAccount currentAccount,
     ICurrentUser currentUser,
-    TimeProvider clock)
+    TimeProvider clock,
+    ILogger<AccountService> logger)
 {
     public const string InitialApiKeyName = "Clave inicial";
 
@@ -28,6 +30,7 @@ public sealed class AccountService(
         users.Add(owner);
         // Un solo guardado: la cuenta, su key y su admin nacen juntos o no nace ninguno.
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        AppLog.AccountCreated(logger, account.Id, account.Name, owner.Email);
 
         return new CreateAccountResponse(account.Id, account.Name, account.Currency, plainKey,
             Invitations.ToResponse(owner, invitation));
