@@ -33,4 +33,19 @@ internal sealed class CustomerRepository(CrmDbContext db) : ICustomerRepository
             .ToListAsync(cancellationToken);
         return (items, total);
     }
+
+    public async Task<IReadOnlyDictionary<long, CustomerContact>> GetContactsAsync(
+        IReadOnlyCollection<long> ids, CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0)
+            return new Dictionary<long, CustomerContact>();
+
+        // Solo se apaga el filtro de borrado: el de cuenta sigue, así nunca sale un cliente de otra empresa.
+        var rows = await db.Customers
+            .IgnoreQueryFilters([CrmDbContext.SoftDeleteFilter])
+            .Where(c => ids.Contains(c.Id))
+            .Select(c => new { c.Id, c.Email, c.FirstName, c.LastName, c.DeletedAt })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(r => r.Id, r => new CustomerContact(r.Email, r.FirstName, r.LastName, r.DeletedAt != null));
+    }
 }

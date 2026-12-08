@@ -32,6 +32,28 @@ public sealed class CustomerMinSpentSpecification(IQueryable<Order> orders, deci
     }
 }
 
+// Órdenes cuyo cliente cumple un filtro: WHERE customer_id IN (SELECT id FROM customers WHERE ...).
+// Order no tiene navegación hacia Customer (es otro aggregate), por eso la subconsulta.
+// Incluye clientes borrados: sus órdenes son ventas reales y deben aparecer al buscarlas.
+public sealed class OrderCustomerMatchesSpecification(IQueryable<Customer> customers, Specification<Customer> customerFilter)
+    : Specification<Order>
+{
+    public override Expression<Func<Order, bool>> ToExpression()
+    {
+        var matching = customers
+            .IgnoreQueryFilters([CrmDbContext.SoftDeleteFilter])
+            .Where(customerFilter.ToExpression())
+            .Select(c => c.Id);
+        return o => matching.Contains(o.CustomerId);
+    }
+}
+
+internal sealed class OrderSpecifications(CrmDbContext db) : IOrderSpecifications
+{
+    public Specification<Order> CustomerMatches(Specification<Customer> customerFilter) =>
+        new OrderCustomerMatchesSpecification(db.Customers, customerFilter);
+}
+
 internal sealed class CustomerSpecifications(CrmDbContext db) : ICustomerSpecifications
 {
     public Specification<Customer> TrackingEquals(string key, string value) => new CustomerTrackingSpecification(key, value);

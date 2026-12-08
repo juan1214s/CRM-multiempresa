@@ -31,6 +31,8 @@ public static class DependencyInjection
         services.AddScoped<ITaskRepository, TaskRepository>();
         // Scoped y no singleton: la especificación de minSpent usa el DbContext de la petición.
         services.AddScoped<ICustomerSpecifications, CustomerSpecifications>();
+        // Scoped por lo mismo: la subconsulta sobre clientes usa el DbContext de la petición.
+        services.AddScoped<IOrderSpecifications, OrderSpecifications>();
         services.AddScoped<IOrderRepository, OrderRepository>();
         services.AddSingleton<IApiKeyHasher, Sha256ApiKeyHasher>();
         services.AddSingleton<IPasswordHasher, IdentityPasswordHasher>();

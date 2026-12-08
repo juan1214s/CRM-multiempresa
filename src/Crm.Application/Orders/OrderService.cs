@@ -7,7 +7,8 @@ public sealed class OrderService(
     ICustomerRepository customers,
     IAccountRepository accounts,
     IUnitOfWork unitOfWork,
-    ICurrentAccount currentAccount)
+    ICurrentAccount currentAccount,
+    IOrderSpecifications specifications)
 {
     public sealed record RegisterResult(OrderResponse Order, bool Created);
 
@@ -61,21 +62,74 @@ public sealed class OrderService(
 
     public async Task<PagedResult<OrderSummaryResponse>> ListAsync(OrderSearchRequest search, CancellationToken cancellationToken = default)
     {
-        OrderStatus? status = string.IsNullOrWhiteSpace(search.Status)
-            ? null
-            : EnumText.Parse<OrderStatus>(search.Status, "Estado de orden desconocido.");
         var paging = Paging.From(search.Page, search.PageSize);
+        var (items, total) = await orders.ListAsync(BuildFilter(search), paging, cancellationToken);
 
-        var (items, total) = await orders.ListAsync(search.CustomerId, status, paging, cancellationToken);
-        return new PagedResult<OrderSummaryResponse>(items.Select(ToSummary).ToList(), paging.Page, paging.PageSize, total);
+        // Quién compró, en una sola consulta para toda la página y no una por fila.
+        var contacts = await customers.GetContactsAsync(items.Select(o => o.CustomerId).Distinct().ToList(), cancellationToken);
+        return new PagedResult<OrderSummaryResponse>(
+            items.Select(o => ToSummary(o, contacts[o.CustomerId])).ToList(), paging.Page, paging.PageSize, total);
     }
+
+    // Cada filtro presente suma una especificación con Y; sin filtros queda All, que no filtra nada.
+    // Los filtros sobre el cliente se juntan en una sola especificación de Customer y se aplican
+    // con una única subconsulta, en lugar de una por campo.
+    private Specification<Order> BuildFilter(OrderSearchRequest search)
+    {
+        var filter = Specification<Order>.All;
+        var customer = Specification<Customer>.All;
+
+        if (search.CustomerId is { } customerId)
+            filter = filter.And(new OrderCustomerIdSpecification(customerId));
+        if (search.ExternalId is not null)
+            filter = filter.And(new OrderExternalIdSpecification(search.ExternalId));
+        if (search.PaymentReference is not null)
+            filter = filter.And(new OrderPaymentReferenceSpecification(search.PaymentReference));
+        if (search.Status is not null)
+            filter = filter.And(new OrderStatusInSpecification(ParseStatuses(search.Status)));
+        if (search.PlacedFrom is not null || search.PlacedTo is not null)
+            filter = filter.And(new OrderPlacedBetweenSpecification(search.PlacedFrom, search.PlacedTo));
+        if (search.UpdatedFrom is not null || search.UpdatedTo is not null)
+            filter = filter.And(new OrderUpdatedBetweenSpecification(search.UpdatedFrom, search.UpdatedTo));
+
+        if (search.FirstName is not null)
+            customer = customer.And(new CustomerFirstNameSpecification(search.FirstName));
+        if (search.LastName is not null)
+            customer = customer.And(new CustomerLastNameSpecification(search.LastName));
+        if (search.Email is not null)
+            customer = customer.And(new CustomerEmailSpecification(search.Email));
+        if (search.Phone is not null)
+            customer = customer.And(new CustomerPhoneSpecification(search.Phone));
+
+        if (search.Q is not null)
+        {
+            var q = search.Q.Trim();
+            // Como en la pantalla: "Customer ID, Email or Last Name". Un número largo no es un id válido
+            // y se busca como apellido, que simplemente no encontrará nada.
+            if (q.Length > 0 && q.All(char.IsAsciiDigit) && long.TryParse(q, out var id))
+                filter = filter.And(new OrderCustomerIdSpecification(id));
+            else if (q.Contains('@'))
+                customer = customer.And(new CustomerEmailSpecification(q, "q"));
+            else
+                customer = customer.And(new CustomerLastNameSpecification(q, "q"));
+        }
+
+        return ReferenceEquals(customer, Specification<Customer>.All)
+            ? filter
+            : filter.And(specifications.CustomerMatches(customer));
+    }
+
+    private static IEnumerable<OrderStatus> ParseStatuses(string statuses) =>
+        statuses.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(s => EnumText.Parse<OrderStatus>(s, $"Estado de orden desconocido: {s}."))
+            .ToList();
 
     public async Task<PagedResult<OrderSummaryResponse>> ListForCustomerAsync(
         long customerId, int? page, int? pageSize, CancellationToken cancellationToken = default)
     {
         _ = await customers.GetByIdAsync(customerId, cancellationToken)
             ?? throw new NotFoundException($"No existe el cliente {customerId}.");
-        return await ListAsync(new OrderSearchRequest(customerId, null, page, pageSize), cancellationToken);
+        return await ListAsync(new OrderSearchRequest(CustomerId: customerId, Page: page, PageSize: pageSize), cancellationToken);
     }
 
     public async Task<OrderResponse> ChangeStatusAsync(long id, ChangeOrderStatusRequest request, CancellationToken cancellationToken = default)
@@ -95,6 +149,7 @@ public sealed class OrderService(
         o.Subtotal, o.Tax, o.ShippingCost, o.DiscountTotal, o.Total, o.PaymentReference, o.PlacedAt,
         o.Items.OrderBy(i => i.Id).Select(i => new OrderItemResponse(i.Sku, i.ProductName, i.UnitPrice, i.Quantity, i.LineTotal)).ToList());
 
-    private static OrderSummaryResponse ToSummary(Order o) => new(
-        o.Id, o.CustomerId, o.ExternalId, EnumText.ToText(o.Status), o.Currency, o.Total, o.PlacedAt);
+    private static OrderSummaryResponse ToSummary(Order o, CustomerContact customer) => new(
+        o.Id, o.CustomerId, o.ExternalId, EnumText.ToText(o.Status), o.Currency, o.Total, o.PlacedAt,
+        o.UpdatedAt, customer.Email, customer.FullName, customer.Deleted);
 }
