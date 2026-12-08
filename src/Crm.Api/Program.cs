@@ -10,6 +10,7 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddStructuredLogging();
 builder.Services.AddClientAddress(builder.Configuration);
 builder.Services.AddCrmHealthChecks();
+builder.AddOpenTelemetryIfConfigured();
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);

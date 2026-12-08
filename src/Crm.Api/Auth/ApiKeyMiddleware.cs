@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Crm.Application;
 
 namespace Crm.Api;
@@ -74,8 +75,13 @@ public sealed class ApiKeyMiddleware(RequestDelegate next, CrmMetrics metrics, I
 
     // El scope pone la cuenta y el usuario en todo log que se escriba durante la petición
     // (un warning de EF, un error de un servicio), aunque ese log no los conozca.
+    // Las etiquetas hacen lo mismo con la traza de OpenTelemetry: permiten buscar "las peticiones lentas
+    // de la cuenta 42". En trazas sí se puede (cada una se guarda aparte); en métricas no, por el costo.
     private async Task NextWithScopeAsync(HttpContext context, CurrentAccount current)
     {
+        Activity.Current?.SetTag("crm.account_id", current.AccountId);
+        Activity.Current?.SetTag("crm.auth_kind", current.AuthKind);
+
         using (logger.BeginScope(new Dictionary<string, object?>
         {
             ["AccountId"] = current.AccountId,
