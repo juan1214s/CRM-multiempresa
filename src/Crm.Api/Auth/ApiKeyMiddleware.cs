@@ -40,7 +40,7 @@ public sealed class ApiKeyMiddleware(RequestDelegate next)
                 return;
             }
 
-            currentAccount.Set(apiKey.AccountId);
+            currentAccount.Set(apiKey);
             await next(context);
             return;
         }

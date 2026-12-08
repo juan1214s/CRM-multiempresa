@@ -1,7 +1,7 @@
 
 namespace Crm.Application;
 
-public sealed record ApiKeyIdentity(long AccountId, bool ReadOnly);
+public sealed record ApiKeyIdentity(long Id, long AccountId, bool ReadOnly);
 
 public sealed class ApiKeyAuthenticator(IApiKeyRepository apiKeys, IApiKeyHasher hasher, IUnitOfWork unitOfWork)
 {
@@ -17,6 +17,6 @@ public sealed class ApiKeyAuthenticator(IApiKeyRepository apiKeys, IApiKeyHasher
 
         apiKey.MarkUsed(DateTimeOffset.UtcNow);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return new ApiKeyIdentity(apiKey.AccountId, apiKey.ReadOnly);
+        return new ApiKeyIdentity(apiKey.Id, apiKey.AccountId, apiKey.ReadOnly);
     }
 }

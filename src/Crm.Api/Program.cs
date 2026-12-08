@@ -7,6 +7,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi(o => o.AddDocumentTransformer<SecuritySchemesTransformer>());
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+builder.Services.AddStructuredLogging();
+builder.Services.AddClientAddress(builder.Configuration);
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -20,6 +22,10 @@ builder.Services.AddAuthentication(SessionCookie.Scheme)
 
 var app = builder.Build();
 
+// Primero la IP real (detrás del balanceador), luego el log por petición, que debe ir por fuera
+// del manejador de excepciones para registrar también los 500 con su código final.
+app.UseForwardedHeaders();
+app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseExceptionHandler();
 
 // Swagger solo en Desarrollo: en producción no quiero publicar el mapa completo de la API.
