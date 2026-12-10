@@ -38,13 +38,19 @@ Registro de las decisiones que no son obvias leyendo el código: qué elegí, qu
 
 ---
 
-## El esquema en SQL y no en migraciones de EF Core
+## El esquema en migraciones de EF Core
 
-**Decisión.** `db/crm.sql` es la fuente de verdad. EF Core solo mapea.
+**Decisión.** El esquema lo describen las configuraciones de EF (`Persistence/Configurations`) y se aplica con migraciones (`Persistence/Migrations`). Al desplegar corre un `migrations bundle` antes de la API.
 
-**Por qué.** Quería que la base defendiera sus propias reglas (`CHECK` de totales, índice único parcial del email, `jsonb` con índice GIN) y que el esquema se pudiera leer de una vez. Con migraciones, esas reglas quedan repartidas entre configuraciones de C# y archivos generados.
+**Antes.** La fuente de verdad era `db/crm.sql`, escrito a mano, y EF solo mapeaba. El esquema se leía de una vez, pero un cambio solo se podía aplicar recreando la base: con datos reales eso no sirve.
 
-**Costo.** Los nombres en snake_case y los enums como texto se mapean a mano con convenciones en `OnModelCreating`. Cambiar el esquema en producción requeriría scripts versionados (ver [roadmap](roadmap.md)).
+**Por qué EF y no DbUp o Flyway.** Con scripts numerados habría que escribir a mano cada cambio y mantenerlo a la par del modelo de C#, y nada avisa si los dos divergen. Con migraciones, EF compara el modelo con el último snapshot y genera el cambio; una prueba (`MigrationTests`) falla si alguien cambia una entidad y no crea la migración.
+
+**Que la base siga defendiendo sus reglas.** Lo que antes estaba solo en SQL pasó a las configuraciones: `CHECK` de totales (`HasCheckConstraint`), índices únicos parciales (`HasFilter`), GIN `jsonb_path_ops`, `ON DELETE` y valores por defecto. El `CHECK` de cada enum sale del propio enum (`EnumCheck`), así que agregar un valor obliga a migrar.
+
+**Mismos nombres que antes.** Una convención nombra las claves como Postgres (`accounts_pkey`, `users_account_id_fkey`) y los índices se nombran a mano. El nombre de la restricción violada aparece en el mensaje del 409, así que no debía cambiar. Se comprobó con `pg_dump --schema-only` de una base creada con el SQL original y otra creada con la migración `Inicial`: la única diferencia funcional es un índice nuevo en `api_keys.created_by_user_id`, que EF pide para la FK. Los `UNIQUE` quedaron como índices únicos con el mismo nombre, y Postgres informa igual el error.
+
+**Costo.** Las reglas de la base quedan repartidas entre varias configuraciones de C# y no en un archivo que se lea de corrido. Para ver el esquema completo: `dotnet ef migrations script`.
 
 ---
 
@@ -164,7 +170,7 @@ GROUP BY o.customer_id
 
 **Decisión.** `IdentityPasswordHasher` envuelve `PasswordHasher<T>` de `Microsoft.Extensions.Identity.Core` (PBKDF2-HMAC-SHA512, sal aleatoria, 100.000 iteraciones). No uso `UserManager`, `SignInManager` ni sus tablas.
 
-**Por qué.** Escribir un hash de contraseñas propio es la forma más segura de equivocarse. El de Identity está auditado y guarda su versión dentro del hash, así que se puede subir el costo más adelante sin invalidar los existentes. El resto de Identity trae un esquema de tablas y una forma de trabajar que no encajan con el SQL escrito a mano ni con los usuarios por empresa.
+**Por qué.** Escribir un hash de contraseñas propio es la forma más segura de equivocarse. El de Identity está auditado y guarda su versión dentro del hash, así que se puede subir el costo más adelante sin invalidar los existentes. El resto de Identity trae un esquema de tablas y una forma de trabajar que no encajan con el esquema propio ni con los usuarios por empresa.
 
 **Reglas.** Mínimo 12 caracteres y máximo 128, sin exigir mayúsculas ni símbolos (NIST 800-63B). Tras 5 intentos sin éxito, el email queda bloqueado 15 minutos y el login responde 429 con `Retry-After`, tenga cuenta o no. El contador vive en `login_attempts` por email, se incrementa con un `INSERT ... ON CONFLICT` atómico antes de verificar la contraseña (para que las peticiones simultáneas no se cuelen) y es la única consulta del proyecto en SQL directo: EF no tiene un equivalente atómico. Los demás fallos de credenciales responden el mismo 401, que verifica contra un hash de relleno cuando el email no existe, para no revelar qué emails tienen cuenta ni por el mensaje ni por el tiempo de respuesta.
 

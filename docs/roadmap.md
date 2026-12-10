@@ -20,11 +20,11 @@ Hecho: varias keys por empresa, con nombre y opción de solo lectura; crear, lis
 
 Pendiente: permisos por área (solo clientes, solo órdenes) si alguna integración los necesita.
 
-## 3. Cambios de esquema versionados
+## 3. Cambios de esquema versionados ✅
 
-Pasar de un único `db/crm.sql` a scripts numerados (por ejemplo con DbUp o Flyway) aplicados al desplegar, sin perder la idea de que el SQL es la fuente de verdad.
+Hecho: el esquema pasó de `db/crm.sql` a migraciones de EF Core, que se aplican al desplegar con un `migrations bundle` y un usuario de base propio (ver [arquitectura](arquitectura.md#al-desplegar) y [decisiones](decisiones.md#el-esquema-en-migraciones-de-ef-core)).
 
-**Por qué:** el primer cambio de esquema con datos reales no se puede hacer recreando la base.
+Pendiente: el paso del bundle en el pipeline de despliegue, cuando exista el pipeline.
 
 ## 4. Usuarios del equipo (en parte ✅)
 
