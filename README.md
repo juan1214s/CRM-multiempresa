@@ -28,11 +28,16 @@ Sin MediatR, AutoMapper ni FluentValidation: menos piezas que entender y explica
 Necesitas el SDK de .NET 10 (o uno más nuevo) y Docker.
 
 ```bash
-docker compose up -d          # Postgres 16 en el puerto 5433, con las 16 tablas de db/crm.sql
+docker compose up -d          # Postgres 16 vacío en el puerto 5433
+dotnet tool restore           # dotnet-ef, en la versión fija de dotnet-tools.json
+dotnet ef database update --project src/Crm.Infrastructure --startup-project src/Crm.Infrastructure \
+  --connection "Host=localhost;Port=5433;Database=crm;Username=crm;Password=crm"   # crea las 16 tablas
 dotnet build
-dotnet test                   # usa su propio Postgres con Testcontainers
+dotnet test                   # usa su propio Postgres con Testcontainers y le aplica las migraciones
 dotnet run --project src/Crm.Api --urls http://localhost:5207
 ```
+
+Si tu volumen de Docker se creó antes de las migraciones (con el antiguo `db/crm.sql`), las tablas ya existen sin el historial de EF y `database update` falla al intentar crearlas. Bórralo con `docker compose down -v` (pierdes los datos de prueba) y vuelve a empezar.
 
 Swagger queda en http://localhost:5207/swagger (solo en Desarrollo). Para probar las rutas de `/api`, pulsa **Authorize** y pega la API key, o inicia sesión con `POST /auth/login`: la cookie queda en el navegador y Swagger la envía sola.
 
@@ -128,7 +133,7 @@ src/Crm.Application/     casos de uso, DTOs, interfaces ("puertos")
 src/Crm.Infrastructure/  EF Core, repositorios, firma HMAC, proceso en segundo plano
 src/Crm.Api/             endpoints, middleware, errores, composición de dependencias
 tests/Crm.Tests/         unitarias e integración
-db/crm.sql               esquema: la fuente de verdad (no hay migraciones de EF)
+src/Crm.Infrastructure/Persistence/Migrations/   esquema: migraciones de EF Core (ver docs/arquitectura.md)
 docs/                    arquitectura, decisiones, roadmap y una guía por área de rutas
 ```
 
@@ -146,4 +151,4 @@ Las dependencias solo apuntan hacia el dominio: Application declara las interfac
 
 ## Fuera de alcance
 
-La tienda en línea (catálogo, carrito, inventario, pagos y envíos), la infraestructura en la nube, el envío HTTP real de webhooks, segmentos guardados, envío de correos (las invitaciones se entregan a mano), segundo factor de autenticación, migraciones de EF Core e interfaz gráfica.
+La tienda en línea (catálogo, carrito, inventario, pagos y envíos), la infraestructura en la nube, el envío HTTP real de webhooks, segmentos guardados, envío de correos (las invitaciones se entregan a mano), segundo factor de autenticación e interfaz gráfica.

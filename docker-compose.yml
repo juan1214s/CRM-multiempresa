@@ -1,6 +1,6 @@
 # Postgres propio del proyecto, para quien clone el repo sin tener una base local.
 # Usa el puerto 5433 para no chocar con otro Postgres en 5432.
-# db/crm.sql se ejecuta solo la primera vez, cuando el volumen está vacío.
+# La base arranca vacía: las tablas las crean las migraciones (dotnet ef database update, ver README).
 services:
   postgres:
     image: postgres:16
@@ -13,7 +13,6 @@ services:
       - "5433:5432"
     volumes:
       - crm-data:/var/lib/postgresql/data
-      - ./db/crm.sql:/docker-entrypoint-initdb.d/01-crm.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U crm -d crm"]
       interval: 5s

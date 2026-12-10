@@ -7,9 +7,11 @@ Se construye un paso a la vez según la sección 6 de la guía; no avanzar hasta
 - En esta máquina se usa el Postgres 16 ya existente (contenedor `mi-postgres-local`, puerto 5432), base `crm`.
   La cadena está en `dotnet user-secrets` del proyecto Crm.Api (no en el repositorio).
 - `appsettings.Development.json` apunta al Postgres de `docker-compose.yml` (puerto 5433), para quien clone el repo.
+- El esquema son las migraciones de EF Core (`src/Crm.Infrastructure/Persistence/Migrations`); ya no hay `db/crm.sql`.
+  La herramienta de diseño lee la cadena de la variable `ConnectionStrings__Crm` (o `--connection`).
 - Reaplicar el esquema desde cero:
   `docker exec mi-postgres-local psql -U admin -d postgres -c "DROP DATABASE crm" -c "CREATE DATABASE crm"`
-  `docker exec -i mi-postgres-local psql -U admin -d crm -v ON_ERROR_STOP=1 < db/crm.sql`
+  `dotnet ef database update --project src/Crm.Infrastructure --startup-project src/Crm.Infrastructure --connection "<cadena de user-secrets>"`
 
 ## Progreso
 - [x] Paso 0. Base del proyecto
@@ -26,3 +28,5 @@ Se construye un paso a la vez según la sección 6 de la guía; no avanzar hasta
   (fuera de la guía original; rama `feature/usuarios-y-api-keys`)
 - [x] Paso 11. Logs y monitoreo: logs JSON, eventos de seguridad y auditoría, traceId, OpenTelemetry, health checks
   live/ready e IP en users/api_keys (fuera de la guía original; rama `feature/logs-y-monitoreo`, ver docs/observabilidad.md)
+- [x] Paso 12. Esquema con migraciones de EF Core y despliegue con `migrations bundle` (fuera de la guía original;
+  rama `feature/migraciones-ef-core`, ver docs/arquitectura.md "El esquema vive en las migraciones")

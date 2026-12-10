@@ -110,13 +110,63 @@ flowchart TD
 
 ---
 
-## El esquema vive en SQL
+## El esquema vive en las migraciones
 
-`db/crm.sql` es la fuente de verdad: Docker lo ejecuta al crear la base y las pruebas de integración lo aplican a su propio contenedor. EF Core solo mapea; no hay migraciones. Consecuencias:
+Las configuraciones de `Crm.Infrastructure/Persistence/Configurations` describen todo el esquema (columnas, índices, `CHECK`, `ON DELETE`, valores por defecto) y las migraciones de `Persistence/Migrations` lo aplican. Las pruebas de integración crean su base con esas mismas migraciones (`MigrateAsync` en `CrmApiFactory`). El porqué está en [decisiones](decisiones.md#el-esquema-en-migraciones-de-ef-core).
 
 - Cada entidad declara `ToTable(...)` y una convención pasa los nombres de propiedad a snake_case (`PostalCode` → `postal_code`).
-- Los enums se guardan como texto en minúsculas con un `ValueConverter`, porque los `CHECK` de la base esperan `'active'` y no `'Active'`.
+- Otra convención nombra claves primarias y foráneas como Postgres (`accounts_pkey`, `users_account_id_fkey`). Índices y `CHECK` se nombran a mano.
+- Los enums se guardan como texto en minúsculas con un `ValueConverter`, y su `CHECK` sale del enum (`EnumCheck`).
 - La base valida por su cuenta lo esencial (`CHECK` de totales, índices únicos parciales). Si el código tiene un error, la base lo frena.
+- Una columna `boolean` con `DEFAULT true` necesita `HasSentinel(true)`. Sin él, EF trata el `false` de C# como "sin asignar", no lo envía en el `INSERT` y la base guarda `true`.
+
+### Cambiar el esquema
+
+Las herramientas son locales al repositorio: `dotnet tool restore` instala `dotnet-ef` en la versión de `dotnet-tools.json`.
+
+1. Cambiar la entidad o su configuración.
+2. Generar la migración y **leerla** antes de guardarla, sobre todo si borra o renombra columnas (EF no distingue un renombre de borrar y crear, y lo segundo pierde los datos):
+   ```bash
+   dotnet ef migrations add NombreDelCambio --project src/Crm.Infrastructure --startup-project src/Crm.Infrastructure
+   ```
+3. Aplicarla a la base local:
+   ```bash
+   dotnet ef database update --project src/Crm.Infrastructure --startup-project src/Crm.Infrastructure \
+     --connection "Host=localhost;Port=5433;Database=crm;Username=crm;Password=crm"
+   ```
+4. `dotnet test`. `MigrationTests` falla si el modelo cambió y falta la migración.
+
+Una migración ya aplicada en algún servidor no se edita: el cambio va en una migración nueva. Lo que EF no sepa expresar va como `migrationBuilder.Sql(...)` dentro de la migración.
+
+### Al desplegar
+
+La migración corre como un paso aparte, **antes** de la nueva versión de la API y nunca al arrancarla: con varias instancias, todas intentarían migrar a la vez, y la API no necesita permiso para cambiar tablas.
+
+```bash
+# En CI: un ejecutable con todas las migraciones; no necesita el SDK en el servidor.
+dotnet ef migrations bundle --project src/Crm.Infrastructure --startup-project src/Crm.Infrastructure \
+  --self-contained -r linux-x64 -o efbundle
+
+# En el despliegue: aplica solo las pendientes. Correrlo dos veces no hace nada.
+./efbundle --connection "$CRM_MIGRATOR_CONNECTION"
+```
+
+El bundle se conecta con un usuario de base distinto al de la API: el migrador es dueño de las tablas y la API solo lee y escribe filas. Así, una inyección de SQL en la API no puede borrar ni alterar tablas.
+
+```sql
+CREATE ROLE crm_migrator LOGIN PASSWORD '...';
+CREATE ROLE crm_app      LOGIN PASSWORD '...';
+GRANT CONNECT ON DATABASE crm TO crm_migrator, crm_app;
+GRANT USAGE, CREATE ON SCHEMA public TO crm_migrator;
+GRANT USAGE ON SCHEMA public TO crm_app;
+-- Las tablas que cree el migrador quedan con permisos de filas para la API, también las futuras.
+ALTER DEFAULT PRIVILEGES FOR ROLE crm_migrator IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO crm_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE crm_migrator IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO crm_app;
+```
+
+Si una migración falla, el bundle se detiene y la API anterior sigue funcionando con el esquema anterior. Por eso un cambio que rompe a la versión vieja (borrar o renombrar una columna que aún lee) se hace en dos despliegues: primero el código que ya no la usa, después la migración que la quita.
 
 ---
 
