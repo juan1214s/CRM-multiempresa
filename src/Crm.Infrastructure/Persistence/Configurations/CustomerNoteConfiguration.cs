@@ -13,5 +13,8 @@ internal sealed class CustomerNoteConfiguration : IEntityTypeConfiguration<Custo
         builder.Property(n => n.Id).UseIdentityAlwaysColumn();
         builder.Property(n => n.Body).IsRequired();
         builder.Property(n => n.Author).HasMaxLength(CustomerNote.AuthorMaxLength);
+        builder.Property(n => n.CreatedAt).HasDefaultValueSql("now()");
+        builder.HasIndex(n => new { n.CustomerId, n.CreatedAt }).IsDescending(false, true)
+            .HasDatabaseName("ix_customer_notes_customer");
     }
 }

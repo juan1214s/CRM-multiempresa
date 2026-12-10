@@ -49,6 +49,7 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options, ICurren
         modelBuilder.Entity<CustomerTag>().HasQueryFilter(AccountFilter, ct => ct.Tag.AccountId == CurrentAccountId);
         ApplyLowercaseEnums(modelBuilder);
         ApplySnakeCaseColumnNames(modelBuilder);
+        ApplyPostgresConstraintNames(modelBuilder);
     }
 
     // Se aplica por convención a todo IAccountScoped y no entidad por entidad:
@@ -155,13 +156,32 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options, ICurren
                 WebhookDeliveries.Add(WebhookDelivery.Create(timelineEvent, subscription, now));
     }
 
-    // El esquema vive en db/crm.sql con snake_case y no hay migraciones que lo generen,
-    // así que el modelo tiene que adaptarse a los nombres reales de las columnas.
+    // Columnas en snake_case, como se escribe SQL a mano en Postgres (PostalCode → postal_code).
+    // Las migraciones crean las columnas con estos nombres.
     private static void ApplySnakeCaseColumnNames(ModelBuilder modelBuilder)
     {
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
         foreach (var property in entityType.GetProperties())
             property.SetColumnName(ToSnakeCase(property.Name));
+    }
+
+    // Claves primarias y foráneas con el nombre que Postgres les pone por defecto (accounts_pkey,
+    // users_account_id_fkey) en vez del de EF (PK_accounts, FK_users_accounts_account_id).
+    // Así el esquema de las migraciones es idéntico al que existía cuando se escribía en SQL, y el
+    // nombre de la restricción que aparece en un error es el mismo que se ve con \d en psql.
+    // Los índices y los CHECK se nombran a mano en cada configuración.
+    private static void ApplyPostgresConstraintNames(ModelBuilder modelBuilder)
+    {
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            var table = entityType.GetTableName();
+            if (table is null)
+                continue;
+            entityType.FindPrimaryKey()?.SetName($"{table}_pkey");
+            foreach (var foreignKey in entityType.GetForeignKeys())
+                foreignKey.SetConstraintName(
+                    $"{table}_{string.Join("_", foreignKey.Properties.Select(p => p.GetColumnName()))}_fkey");
+        }
     }
 
     internal static string ToSnakeCase(string name)

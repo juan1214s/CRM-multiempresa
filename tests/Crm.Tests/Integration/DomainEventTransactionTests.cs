@@ -63,11 +63,6 @@ public class DomainEventTransactionTests(CrmApiFactory factory)
         return (long)(await command.ExecuteScalarAsync())!;
     }
 
-    private sealed class FixedAccount(long accountId) : ICurrentAccount
-    {
-        public long AccountId => accountId;
-        public bool IsAuthenticated => true;
-    }
 
     private sealed class FailOnSecondSaveInterceptor : SaveChangesInterceptor
     {

@@ -113,9 +113,7 @@ public class AccountIsolationTests(CrmApiFactory factory) : IAsyncLifetime
         return account.AccountId;
     }
 
-    private CrmDbContext CreateContext(long accountId) => new(
-        new DbContextOptionsBuilder<CrmDbContext>().UseNpgsql(factory.ConnectionString).Options,
-        new FixedAccount(accountId));
+    private CrmDbContext CreateContext(long accountId) => factory.CreateDbContext(accountId);
 
     private static Task<List<long>> AccountIdsAsync(CrmDbContext db, Type entityType) =>
         (Task<List<long>>)typeof(AccountIsolationTests)
@@ -126,9 +124,4 @@ public class AccountIsolationTests(CrmApiFactory factory) : IAsyncLifetime
     private static Task<List<long>> AccountIdsOfAsync<T>(CrmDbContext db) where T : class, IAccountScoped =>
         db.Set<T>().Select(e => e.AccountId).ToListAsync();
 
-    private sealed class FixedAccount(long accountId) : ICurrentAccount
-    {
-        public long AccountId => accountId;
-        public bool IsAuthenticated => accountId > 0;
-    }
 }

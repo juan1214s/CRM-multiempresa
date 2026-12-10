@@ -1,5 +1,6 @@
+using Crm.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Npgsql;
+using Microsoft.EntityFrameworkCore;
 using Testcontainers.PostgreSql;
 
 namespace Crm.Tests;
@@ -18,19 +19,20 @@ public sealed class CrmApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     {
         await _postgres.StartAsync();
 
-        await using (var connection = new NpgsqlConnection(ConnectionString))
-        {
-            await connection.OpenAsync();
-            var schema = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "db", "crm.sql"));
-            await using var command = new NpgsqlCommand(schema, connection);
-            await command.ExecuteNonQueryAsync();
-        }
+        // El esquema sale de las mismas migraciones que se aplican al desplegar: si una migración
+        // está mal o falta, las pruebas fallan antes de que llegue a un servidor.
+        await using (var db = CreateDbContext())
+            await db.Database.MigrateAsync();
 
         // Variables de entorno y no ConfigureAppConfiguration: Program.cs lee la configuración
         // al arrancar, y así llega antes que appsettings.Development.json con la base local.
         Environment.SetEnvironmentVariable("ConnectionStrings__Crm", ConnectionString);
         Environment.SetEnvironmentVariable("Admin__Key", AdminKey);
     }
+
+    // Contexto directo sobre la base de pruebas, sin pasar por la API. accountId 0 no ve filas de ninguna empresa.
+    public CrmDbContext CreateDbContext(long accountId = 0) =>
+        new(new DbContextOptionsBuilder<CrmDbContext>().UseNpgsql(ConnectionString).Options, new FixedAccount(accountId));
 
     public new async Task DisposeAsync()
     {

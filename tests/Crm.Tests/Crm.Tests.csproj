@@ -15,11 +15,6 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
 
-  <!-- Las pruebas de integración crean su base con el mismo esquema que usa Docker. -->
-  <ItemGroup>
-    <None Include="..\..\db\crm.sql" Link="db\crm.sql" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
