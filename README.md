@@ -43,7 +43,7 @@ Swagger queda en http://localhost:5207/swagger (solo en Desarrollo). Para probar
 
 `GET /health/live` (y `GET /health`, que se conserva igual) responde `200 {"status":"ok"}` si el proceso está vivo, sin revisar la base. `GET /health/ready` además revisa Postgres y responde 503 si no contesta en 3 segundos: es el que debe usar el balanceador. Ninguna exige API key ni sesión.
 
-Toda respuesta lleva el encabezado `X-Trace-Id`, y todo error lo repite en el cuerpo (`{ "title", "status", "traceId" }`): con él se encuentra la petición en los logs. Para ver logs, trazas y métricas en local con el Aspire Dashboard, ver [`docs/observabilidad.md`](docs/observabilidad.md#en-local-con-el-aspire-dashboard).
+Toda respuesta lleva el encabezado `X-Trace-Id`, y todo error lo repite en el cuerpo (`{ "title", "status", "traceId" }`): con él se encuentra la petición en los logs. También lleva `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` y `Cross-Origin-Resource-Policy: same-origin`, y fuera de Desarrollo, por HTTPS, HSTS (ver [`docs/arquitectura.md`](docs/arquitectura.md#cabeceras-de-seguridad)). Para ver logs, trazas y métricas en local con el Aspire Dashboard, ver [`docs/observabilidad.md`](docs/observabilidad.md#en-local-con-el-aspire-dashboard).
 
 ### Configuración
 
