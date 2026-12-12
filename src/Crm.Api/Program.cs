@@ -16,6 +16,7 @@ builder.Services.AddClientAddress(builder.Configuration);
 builder.Services.AddCrmHealthChecks();
 builder.Services.AddCrmRateLimiting(builder.Configuration);
 builder.AddOpenTelemetryIfConfigured();
+builder.AddCrmSecurityHeaders();
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -32,6 +33,8 @@ var app = builder.Build();
 // Primero la IP real (detrás del balanceador), luego el log por petición, que debe ir por fuera
 // del manejador de excepciones para registrar también los 500 con su código final.
 app.UseForwardedHeaders();
+// Las cabeceras de seguridad van tan afuera como se puede: así llegan también a los 401, 404, 429 y 500.
+app.UseCrmSecurityHeaders();
 app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseExceptionHandler();
 
