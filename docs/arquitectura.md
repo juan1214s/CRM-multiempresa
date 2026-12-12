@@ -108,10 +108,11 @@ Toda respuesta de la API, también los 401, 404, 429 y 500, lleva estas cabecera
 | `Cache-Control` | `no-store` | Que el navegador o una caché intermedia (CloudFront, un proxy) guarde respuestas con datos de clientes. En un equipo compartido, el botón "atrás" las mostraría; una caché cuya clave no incluya la API key o la cookie entregaría los datos de una empresa a otra. |
 | `X-Content-Type-Options` | `nosniff` | Que el navegador "adivine" el tipo y trate como HTML un JSON con texto de un usuario (una nota con `<script>`). |
 | `Cross-Origin-Resource-Policy` | `same-origin` | Que otra web cargue respuestas de la API como imagen o script. |
-| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` | Que alguien en la red (un wifi público) rebaje la conexión a HTTP. Solo fuera de Desarrollo y solo por HTTPS. Detrás del balanceador vale `X-Forwarded-Proto`, si viene de un proxy de confianza. |
+| `Strict-Transport-Security` | `max-age=86400` por defecto (`Hsts:MaxAgeDays` e `Hsts:IncludeSubDomains`) | Que alguien en la red (un wifi público) rebaje la conexión a HTTP. Solo fuera de Desarrollo y solo por HTTPS. Detrás del balanceador vale `X-Forwarded-Proto`, si viene de un proxy de confianza. |
 
 Además, Kestrel no envía la cabecera `Server`.
 
+- **HSTS empieza corto.** Mientras dura, si el certificado del dominio falla, el navegador no deja entrar ni con el botón de "continuar", y con `IncludeSubDomains` cualquier subdominio sin HTTPS deja de abrir. Por eso arranca en 1 día y sin subdominios, y se sube a 365 días por configuración cuando el HTTPS ya probó ser estable. Con `Hsts:MaxAgeDays = 0` el navegador olvida la regla en su siguiente visita.
 - **En `OnStarting`.** Las tres primeras se escriben justo antes de enviar los encabezados, no al entrar la petición, porque el manejador de excepciones limpia los encabezados al armar un 404 o un 500.
 - **Lo que no está, y por qué.** CSP, `X-Frame-Options`/`frame-ancestors` y `Referrer-Policy` protegen páginas: un JSON no se muestra como página, no tiene botones que enmarcar ni enlaces que sigan. Esas van en el front, en la *response headers policy* de CloudFront (ver [roadmap](roadmap.md)). `X-XSS-Protection` y `Expect-CT` están obsoletas. Ver [decisiones](decisiones.md#cabeceras-de-seguridad-solo-las-que-tienen-efecto-en-una-api).
 

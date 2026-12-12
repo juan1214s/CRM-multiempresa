@@ -47,25 +47,61 @@ Toda respuesta lleva el encabezado `X-Trace-Id`, y todo error lo repite en el cu
 
 ### Configuración
 
+#### Cómo se lee
+
+Hay dos archivos JSON porque ASP.NET Core lee la configuración **por capas**: cada capa pisa las claves que repite de la anterior y hereda las demás.
+
+| Orden | Fuente | Cuándo se usa |
+|---|---|---|
+| 1 | `appsettings.json` | Siempre. Es la base y lo que vale en producción. No lleva secretos: la cadena de conexión y `Admin:Key` están vacías a propósito. |
+| 2 | `appsettings.{Entorno}.json` | Solo en ese entorno. `appsettings.Development.json` repite únicamente lo que cambia en local: logs en texto, el Postgres de `docker-compose.yml` y una `Admin:Key` de prueba. |
+| 3 | `dotnet user-secrets` | Solo en Desarrollo, en tu máquina y fuera del repositorio. Sirve para apuntar a otra base local sin tocar archivos versionados. |
+| 4 | Variables de entorno | Siempre, y pisan todo lo anterior. Es como se configura el servidor. |
+
+El **entorno** lo da la variable `ASPNETCORE_ENVIRONMENT`. `Properties/launchSettings.json` la pone en `Development` al correr con `dotnet run` o desde Visual Studio. En el servidor no se define, así que vale `Production` y no se carga `appsettings.Development.json`.
+
+En una variable de entorno, cada `:` de la clave se escribe `__` (doble guion bajo): `ConnectionStrings:Crm` es `ConnectionStrings__Crm` y `RateLimiting:ApiKey:PermitLimit` es `RateLimiting__ApiKey__PermitLimit`. Las listas llevan el índice: `ForwardedHeaders__KnownNetworks__0=10.0.0.0/16`.
+
+Un cambio en `appsettings.json` se aplica sin reiniciar solo en `RateLimiting`, `Admin:Key` y los niveles de `Logging:LogLevel`. El resto, y cualquier cambio en una variable de entorno, pide reiniciar la API.
+
+#### Claves
+
 | Clave | Dónde | Valor por defecto |
 |---|---|---|
-| `ConnectionStrings:Crm` | `appsettings.Development.json` | El Postgres de `docker-compose.yml` (puerto 5433). |
+| `ConnectionStrings:Crm` | `appsettings.Development.json` | El Postgres de `docker-compose.yml` (puerto 5433). Vacía en `appsettings.json`: en el servidor va en una variable de entorno o en AWS Secrets Manager, nunca en el repositorio. |
 | `Admin:Key` | `appsettings.Development.json` | `dev-admin-key-solo-local`. Vacía en `appsettings.json`: fuera de Desarrollo el alta de empresas responde 503 hasta que se configure. |
+| `AllowedHosts` | `appsettings.json` | `*`: responde a cualquier valor del encabezado `Host`. En el servidor conviene poner el dominio real (`api.tudominio.com`; varios, separados por `;`) para rechazar peticiones con un `Host` inventado. |
+| `Logging:LogLevel:Default` | `appsettings.json` | `Information`. Nivel mínimo de los logs propios. |
+| `Logging:LogLevel:Microsoft.AspNetCore` / `Microsoft.EntityFrameworkCore` | `appsettings.json` | `Warning`. Silencia el detalle interno del framework y no escribe cada consulta SQL. |
+| `Logging:Console:FormatterName` | `appsettings.json` / `appsettings.Development.json` | `json` (una línea JSON por log, para CloudWatch); `simple` en Desarrollo. |
+| `Logging:Console:FormatterOptions` | `appsettings.json` / `appsettings.Development.json` | En JSON: con scopes (empresa, usuario y key de la petición), hora UTC con milisegundos y una línea por log. En Desarrollo: sin scopes, solo la hora y una línea por log. Ver [`docs/observabilidad.md`](docs/observabilidad.md). |
+| `ForwardedHeaders:KnownProxies` / `KnownNetworks` | `appsettings.json` | Vacías: solo se cree `X-Forwarded-For` y `X-Forwarded-Proto` si vienen del loopback. Detrás de un balanceador, su IP o el CIDR de su red; si no, la IP de los logs y de la base es la del balanceador, el límite por IP lo comparten todos y HSTS no se envía. |
+| `RateLimiting:ApiKey` / `Session` / `AnonymousIp` | `appsettings.json` | `PermitLimit` 600 / 300 / 10 por `WindowSeconds` 60. Peticiones por minuto por API key, por usuario con sesión y por IP en login, aceptar invitación y alta de empresas. Al superarlo, 429 con `Retry-After`. Ver [`docs/arquitectura.md`](docs/arquitectura.md#límite-de-peticiones). |
+| `Hsts:MaxAgeDays` | `appsettings.json` | `1`. Días que el navegador usará solo HTTPS en el dominio. Se sube a `365` cuando el HTTPS del dominio ya probó ser estable; `0` hace que el navegador olvide la regla. No puede ser negativo. |
+| `Hsts:IncludeSubDomains` | `appsettings.json` | `false`. Con `true`, la regla se extiende a los subdominios del dominio de la API: actívalo solo si todos tienen HTTPS. Ver [`docs/arquitectura.md`](docs/arquitectura.md#cabeceras-de-seguridad). |
+| `Observability:TraceSampleRatio` | `appsettings.json` | `1.0`. Fracción de trazas que se guardan (de 0 a 1). |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Variable de entorno | Sin valor: OpenTelemetry apagado. Con `http://localhost:4317`, envía trazas, métricas y logs a ese collector. |
+| `OTEL_SERVICE_NAME` | Variable de entorno | `crm-api`. |
 | `Webhooks:DispatcherEnabled` | `appsettings.json` | `false`. Con el sender de relleno, encenderlo solo gastaría intentos y llevaría las entregas a `failed` sin enviar nada. |
 | `Webhooks:PollIntervalSeconds` | `appsettings.json` | `30`. Cada cuántos segundos busca entregas pendientes el despachador (mínimo 1). |
 | `Webhooks:BatchSize` | `appsettings.json` | `50`. Cuántas entregas procesa en cada vuelta. |
-| `Logging:Console:FormatterName` | `appsettings.json` / `appsettings.Development.json` | `json` (una línea JSON por log, para CloudWatch); `simple` en Desarrollo. |
-| `ForwardedHeaders:KnownProxies` / `KnownNetworks` | `appsettings.json` | Vacías: solo se cree `X-Forwarded-For` si viene del loopback. Detrás de un balanceador, su IP o el CIDR de su red; si no, la IP de los logs y de la base es la del balanceador. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Variable de entorno | Sin valor: OpenTelemetry apagado. Con `http://localhost:4317`, envía trazas, métricas y logs a ese collector. |
-| `OTEL_SERVICE_NAME` | Variable de entorno | `crm-api`. |
-| `Observability:TraceSampleRatio` | `appsettings.json` | `1.0`. Fracción de trazas que se guardan (de 0 a 1). |
-| `RateLimiting:ApiKey` / `Session` / `AnonymousIp` | `appsettings.json` | `PermitLimit` 600 / 300 / 10 por `WindowSeconds` 60. Peticiones por minuto por API key, por usuario con sesión y por IP en login, aceptar invitación y alta de empresas. Al superarlo, 429 con `Retry-After`. Ver [`docs/arquitectura.md`](docs/arquitectura.md#límite-de-peticiones). |
 
 Para usar otra base sin tocar archivos del repositorio:
 
 ```bash
 dotnet user-secrets set "ConnectionStrings:Crm" "Host=localhost;Port=5432;Database=crm;Username=...;Password=..." --project src/Crm.Api
 ```
+
+#### Al desplegar
+
+Lo que hay que configurar en el servidor, como variables de entorno o secretos:
+
+1. **`ConnectionStrings__Crm`**: la base de producción (mejor en AWS Secrets Manager).
+2. **`Admin__Key`**: una clave larga y aleatoria, si se van a dar de alta empresas desde ese servidor. Sin ella, el alta responde 503.
+3. **`ForwardedHeaders__KnownNetworks__0`**: el CIDR de la red del balanceador. Sin esto, todas las IPs son la del balanceador.
+4. **`AllowedHosts`**: el dominio real de la API.
+5. **`Hsts__MaxAgeDays`**: dejar `1` la primera semana y subirlo a `365` cuando el HTTPS esté probado.
+6. Opcional: `OTEL_EXPORTER_OTLP_ENDPOINT` y `Observability__TraceSampleRatio` para trazas y métricas, y los límites de `RateLimiting` si los de por defecto no encajan.
 
 ## Recorrido con curl
 
