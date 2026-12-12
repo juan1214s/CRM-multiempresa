@@ -289,3 +289,13 @@ GROUP BY o.customer_id
 **Por qué.** El WAF solo ve IPs y no sabe de qué empresa es una petición, así que no puede evitar que una empresa sature la API para las demás: eso solo lo sabe la API después de leer la key. Por eso hay dos capas: el WAF frena las inundaciones baratas antes de que lleguen, y la API reparte la capacidad entre empresas. En `/api` se cuenta por credencial y no por IP porque toda una oficina puede salir por la misma IP. Cada key tiene su propio contador y no uno por empresa: así una integración en bucle no deja sin servicio al resto de integraciones de su empresa, ni al dashboard. En las rutas anónimas no hay credencial, así que la IP es lo único con qué contar, y el límite cubre lo que el bloqueo por email no ve: una contraseña probada contra muchos emails.
 
 **Descartado por ahora.** Redis para compartir los contadores entre instancias: con una o dos instancias, que una key llegue al doble del límite no es un problema, y Redis añade un servicio más que operar y una dependencia en cada petición. Se añade cuando haya varias instancias y el límite tenga que ser exacto. Ventana deslizante o token bucket: suavizan los picos en el borde del minuto, pero la ventana fija es la más fácil de explicar a quien integra ("600 por minuto") y basta para el objetivo.
+
+---
+
+## Cabeceras de seguridad: solo las que tienen efecto en una API
+
+**Decisión.** La API envía `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin` y HSTS (un año, con subdominios, sin preload, solo fuera de Desarrollo), y apaga la cabecera `Server`. No envía CSP, `X-Frame-Options` ni `Referrer-Policy`.
+
+**Por qué.** Cada cabecera se eligió por el ataque que frena en esta API concreta: JSON servido en el mismo dominio que el dashboard, con cookie `Secure` y `SameSite=Strict`, y el token de invitación en el `#` de la URL, que el navegador nunca envía. `no-store` es la que más aporta: las respuestas traen datos personales y, sin ella, CloudFront puede guardarlas con su caché por defecto. CSP, `frame-ancestors` y `Referrer-Policy` solo actúan cuando la respuesta se muestra como página, y un JSON no se muestra así: ponerlas daría una falsa sensación de seguridad y sumaría reglas que nadie sabe para qué están. Su lugar es el front, que sí es una página.
+
+**HSTS sin preload.** Entrar en la lista de precarga de los navegadores es casi irreversible y obliga a que todos los subdominios tengan HTTPS para siempre. Se decide cuando exista el dominio definitivo. Si un 500 sale sin HSTS no pasa nada: el navegador la recuerda de cualquier respuesta anterior.

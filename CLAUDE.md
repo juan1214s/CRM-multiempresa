@@ -32,3 +32,5 @@ Se construye un paso a la vez según la sección 6 de la guía; no avanzar hasta
   rama `feature/migraciones-ef-core`, ver docs/arquitectura.md "El esquema vive en las migraciones")
 - [x] Paso 13. Rate limiting: límite por API key, por sesión y por IP en login, aceptar invitación y alta de empresas
   (fuera de la guía original; rama `feature/rate-limiting`, ver docs/arquitectura.md "Límite de peticiones")
+- [x] Paso 14. Cabeceras de seguridad: no-store, nosniff, CORP, HSTS y sin cabecera Server (fuera de la guía original;
+  rama `feature/cabeceras-seguridad`, ver docs/arquitectura.md "Cabeceras de seguridad")

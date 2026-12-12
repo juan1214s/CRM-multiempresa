@@ -51,7 +51,7 @@ sequenceDiagram
     DB-->>C: 200 ["vip"]
 ```
 
-0. **Antes de todo**, `UseForwardedHeaders` pone en `RemoteIpAddress` la IP real del cliente (solo si la petición viene de un proxy de confianza) y `RequestLoggingMiddleware` empieza a medir: al terminar escribe un log con la ruta, el código, la duración, la empresa y la IP, y agrega el encabezado `X-Trace-Id`. Va por fuera del manejador de excepciones para ver también los 500. Detalles en [observabilidad](observabilidad.md).
+0. **Antes de todo**, `UseForwardedHeaders` pone en `RemoteIpAddress` la IP real del cliente (solo si la petición viene de un proxy de confianza), `SecurityHeadersMiddleware` deja programadas las cabeceras de seguridad (ver [Cabeceras de seguridad](#cabeceras-de-seguridad)) y `RequestLoggingMiddleware` empieza a medir: al terminar escribe un log con la ruta, el código, la duración, la empresa y la IP, y agrega el encabezado `X-Trace-Id`. Va por fuera del manejador de excepciones para ver también los 500. Detalles en [observabilidad](observabilidad.md).
 1. **`ApiKeyMiddleware`** solo actúa en `/api`. Calcula el SHA-256 de `X-Api-Key`, busca una key activa y guarda su cuenta en `CurrentAccount`, un servicio con vida por petición. Sin key válida responde 401, registra el rechazo con su motivo y la IP, y la petición no sigue. Si no llega key, usa la cookie de sesión (ver [Autenticación](#autenticación)). Con la cuenta resuelta, abre un scope de logs y etiqueta la traza con `AccountId`, para que todo lo que se registre después diga de qué empresa era. Enseguida, `UseRateLimiter` cuenta la petición contra el límite de esa key o de ese usuario; si lo superó, responde 429 y la petición no sigue (ver [Límite de peticiones](#límite-de-peticiones)).
 2. **El endpoint** solo traduce HTTP: recibe el DTO, llama al servicio y elige el código de respuesta. No tiene lógica de negocio.
 3. **El servicio** carga el aggregate con el repositorio, llama a sus métodos y guarda con `IUnitOfWork`. Nunca escribe eventos: los levanta el dominio y los recoge el DbContext.
@@ -96,6 +96,24 @@ Todas las empresas comparten la misma API y la misma base. Sin límite, una inte
 - **`/health` no tiene límite**: el balanceador lo consulta cada pocos segundos.
 
 **Límites conocidos.** Los contadores viven en la memoria de cada instancia: con dos instancias, una key puede llegar al doble antes de recibir 429. Para que sea exacto con varias instancias hay que mover los contadores a Redis (ElastiCache). Una key que ya superó su límite sigue costando la búsqueda de su hash en la base, porque hay que saber de quién es antes de contarla. Las inundaciones masivas por IP se frenan antes de llegar a la API, con AWS WAF delante del balanceador (ver [roadmap](roadmap.md)).
+
+---
+
+## Cabeceras de seguridad
+
+Toda respuesta de la API, también los 401, 404, 429 y 500, lleva estas cabeceras (`Security/SecurityHeadersMiddleware.cs` y `SecurityHeadersExtensions.cs`):
+
+| Cabecera | Valor | Qué evita |
+|---|---|---|
+| `Cache-Control` | `no-store` | Que el navegador o una caché intermedia (CloudFront, un proxy) guarde respuestas con datos de clientes. En un equipo compartido, el botón "atrás" las mostraría; una caché cuya clave no incluya la API key o la cookie entregaría los datos de una empresa a otra. |
+| `X-Content-Type-Options` | `nosniff` | Que el navegador "adivine" el tipo y trate como HTML un JSON con texto de un usuario (una nota con `<script>`). |
+| `Cross-Origin-Resource-Policy` | `same-origin` | Que otra web cargue respuestas de la API como imagen o script. |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` | Que alguien en la red (un wifi público) rebaje la conexión a HTTP. Solo fuera de Desarrollo y solo por HTTPS. Detrás del balanceador vale `X-Forwarded-Proto`, si viene de un proxy de confianza. |
+
+Además, Kestrel no envía la cabecera `Server`.
+
+- **En `OnStarting`.** Las tres primeras se escriben justo antes de enviar los encabezados, no al entrar la petición, porque el manejador de excepciones limpia los encabezados al armar un 404 o un 500.
+- **Lo que no está, y por qué.** CSP, `X-Frame-Options`/`frame-ancestors` y `Referrer-Policy` protegen páginas: un JSON no se muestra como página, no tiene botones que enmarcar ni enlaces que sigan. Esas van en el front, en la *response headers policy* de CloudFront (ver [roadmap](roadmap.md)). `X-XSS-Protection` y `Expect-CT` están obsoletas. Ver [decisiones](decisiones.md#cabeceras-de-seguridad-solo-las-que-tienen-efecto-en-una-api).
 
 ---
 
