@@ -52,7 +52,7 @@ sequenceDiagram
 ```
 
 0. **Antes de todo**, `UseForwardedHeaders` pone en `RemoteIpAddress` la IP real del cliente (solo si la petición viene de un proxy de confianza) y `RequestLoggingMiddleware` empieza a medir: al terminar escribe un log con la ruta, el código, la duración, la empresa y la IP, y agrega el encabezado `X-Trace-Id`. Va por fuera del manejador de excepciones para ver también los 500. Detalles en [observabilidad](observabilidad.md).
-1. **`ApiKeyMiddleware`** solo actúa en `/api`. Calcula el SHA-256 de `X-Api-Key`, busca una key activa y guarda su cuenta en `CurrentAccount`, un servicio con vida por petición. Sin key válida responde 401, registra el rechazo con su motivo y la IP, y la petición no sigue. Si no llega key, usa la cookie de sesión (ver [Autenticación](#autenticación)). Con la cuenta resuelta, abre un scope de logs y etiqueta la traza con `AccountId`, para que todo lo que se registre después diga de qué empresa era.
+1. **`ApiKeyMiddleware`** solo actúa en `/api`. Calcula el SHA-256 de `X-Api-Key`, busca una key activa y guarda su cuenta en `CurrentAccount`, un servicio con vida por petición. Sin key válida responde 401, registra el rechazo con su motivo y la IP, y la petición no sigue. Si no llega key, usa la cookie de sesión (ver [Autenticación](#autenticación)). Con la cuenta resuelta, abre un scope de logs y etiqueta la traza con `AccountId`, para que todo lo que se registre después diga de qué empresa era. Enseguida, `UseRateLimiter` cuenta la petición contra el límite de esa key o de ese usuario; si lo superó, responde 429 y la petición no sigue (ver [Límite de peticiones](#límite-de-peticiones)).
 2. **El endpoint** solo traduce HTTP: recibe el DTO, llama al servicio y elige el código de respuesta. No tiene lógica de negocio.
 3. **El servicio** carga el aggregate con el repositorio, llama a sus métodos y guarda con `IUnitOfWork`. Nunca escribe eventos: los levanta el dominio y los recoge el DbContext.
 4. **El dominio** valida. Si una regla no se cumple lanza `DomainException`.
@@ -75,6 +75,27 @@ Hay dos credenciales y un solo lugar que las resuelve, `ApiKeyMiddleware`:
 4. Los permisos se declaran en cada ruta con `.RequireUserSession()` y `.RequireAdmin()` (`EndpointAccessFilters`). `/api/users`, `/api/api-keys` y `/api/webhooks` exigen sesión de admin: una API key nunca puede crear keys, dar acceso a nadie ni decidir a qué URL salen los datos de los clientes.
 
 Las rutas de `/auth` (login, logout, aceptar invitación) están fuera de `/api` porque se usan antes de tener sesión. Las claves de Data Protection viven en la tabla `data_protection_keys`, para que todas las instancias lean las mismas cookies y un despliegue no cierre las sesiones.
+
+---
+
+## Límite de peticiones
+
+Todas las empresas comparten la misma API y la misma base. Sin límite, una integración con un bug que entra en bucle, o una key filtrada, haría lenta la API para todas. El límite lo pone el middleware de ASP.NET Core (`AddRateLimiter`), configurado en `Security/RateLimitingExtensions.cs`:
+
+| Límite | Dónde aplica | Contador | Por defecto |
+|---|---|---|---|
+| `ApiKey` | Todo `/api` con `X-Api-Key` | Uno por key: dos keys de la misma empresa no se suman. | 600 por minuto |
+| `Session` | Todo `/api` con la cookie de sesión | Uno por usuario. | 300 por minuto |
+| `AnonymousIp` | `POST /auth/login`, `POST /auth/accept-invitation`, `POST /admin/accounts` | Uno por IP (la real, ver `ClientAddress`). | 10 por minuto |
+
+- **Orden.** `UseRateLimiter` va después de `ApiKeyMiddleware`: el límite de `/api` es por credencial y hay que saber quién llama. Una petición sin credencial válida ya salió con 401 y no gasta el contador de nadie.
+- **Ventana fija y sin cola.** Al terminar el minuto, el contador vuelve a cero. Quien se pasa recibe 429 enseguida, con `Retry-After` en segundos y el cuerpo de error de siempre, en vez de quedarse esperando con la conexión abierta.
+- **Por IP solo donde no hay credencial.** En `/api` una oficina entera puede salir por la misma IP, así que limitar por IP castigaría a todos sus usuarios; por eso allí cuenta la credencial. El límite por IP del login complementa el bloqueo por email (`LoginThrottle`): ese frena muchas contraseñas contra un email, este una contraseña contra muchos emails.
+- **Configuración.** Sección `RateLimiting` (`ApiKey`, `Session`, `AnonymousIp`, cada una con `PermitLimit` y `WindowSeconds`). Se lee en cada petición, así que un cambio vale sin reiniciar, desde la ventana siguiente.
+- **Rastro.** Cada rechazo deja el log `2004 RateLimited` con el límite, la cuenta, el id de la key o del usuario y la IP (nunca la key), y suma `crm.ratelimit.rejections{limit}` (ver [observabilidad](observabilidad.md)).
+- **`/health` no tiene límite**: el balanceador lo consulta cada pocos segundos.
+
+**Límites conocidos.** Los contadores viven en la memoria de cada instancia: con dos instancias, una key puede llegar al doble antes de recibir 429. Para que sea exacto con varias instancias hay que mover los contadores a Redis (ElastiCache). Una key que ya superó su límite sigue costando la búsqueda de su hash en la base, porque hay que saber de quién es antes de contarla. Las inundaciones masivas por IP se frenan antes de llegar a la API, con AWS WAF delante del balanceador (ver [roadmap](roadmap.md)).
 
 ---
 

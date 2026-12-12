@@ -91,6 +91,7 @@ Los `EventId` son estables: las alarmas y las consultas filtran por número, no 
 | 2001 | ReadOnlyKeyRejected | Warning | ApiKeyId, Method, Path, AccountId, ClientIp | Una key de solo lectura intentó escribir. |
 | 2002 | AdminKeyRejected | Warning | Path, ClientIp | `X-Admin-Key` ausente o incorrecta en el alta de empresas. |
 | 2003 | AdminKeyNotConfigured | Warning | ClientIp | Alta de empresas con `Admin:Key` vacía (503). |
+| 2004 | RateLimited | Warning | Limit, Method, Path, AccountId, ApiKeyId, UserId, ClientIp | Se superó un límite de peticiones (429). Limit: `apikey`, `session` o `anonymous_ip`. Sin la key: con `ApiKeyId` se sabe a quién avisar o qué key revocar. |
 | 2100 | LoginSucceeded | Information | Email, UserId, AccountId, ClientIp | Login correcto. |
 | 2101 | LoginFailed | Warning | Email, Reason, ClientIp | Login fallido. Reason: `unknown_email`, `wrong_password`, `inactive`, `invitation_pending`. El cliente recibe siempre el mismo 401. |
 | 2102 | LoginLocked | Warning | Email, LockedUntil, ClientIp | El email está bloqueado por intentos (429). |
@@ -155,7 +156,7 @@ Se exportan por OTLP cuando OpenTelemetry está activo (ver [Activarlo](#activar
 | HttpClient | `http.client.request.duration`: servirá cuando exista el sender HTTP de webhooks. |
 | Npgsql | Conexiones del pool (usadas, libres, esperando) y duración de comandos. |
 | System.Runtime | GC, memoria, hilos del pool, excepciones. |
-| `Crm` (propias, `CrmMetrics`) | `crm.auth.logins{result=success\|failed\|locked}`, `crm.auth.rejections{reason=missing_credentials\|invalid_api_key\|invalid_session\|read_only_key\|admin_key}`, `crm.webhooks.deliveries{result=delivered\|retrying\|exhausted}`. |
+| `Crm` (propias, `CrmMetrics`) | `crm.auth.logins{result=success\|failed\|locked}`, `crm.auth.rejections{reason=missing_credentials\|invalid_api_key\|invalid_session\|read_only_key\|admin_key}`, `crm.webhooks.deliveries{result=delivered\|retrying\|exhausted}`, `crm.ratelimit.rejections{limit=apikey\|session\|anonymous_ip}`. |
 
 Las etiquetas de las métricas propias son de un conjunto pequeño y fijo. **Nunca** `AccountId`, email ni IP: cada valor distinto crea una serie nueva, y con cientos de empresas el costo (en CloudWatch se paga por métrica) crecería sin control. El detalle por empresa está en los logs y en las trazas.
 

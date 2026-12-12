@@ -1,6 +1,6 @@
 # Usuarios y sesión
 
-Las personas de cada empresa entran al CRM con email y contraseña. Las integraciones (la tienda, un ERP) siguen usando API keys. Las dos credenciales abren las mismas rutas de `/api` y ven solo los datos de su empresa.
+Las personas de cada empresa entran al CRM con email y contraseña. Las integraciones (la tienda, un ERP) siguen usando API keys. Las dos credenciales abren las mismas rutas de `/api` y ven solo los datos de su empresa. Cada API key y cada sesión tienen un límite de peticiones por minuto: al superarlo, cualquier ruta responde 429 con el encabezado `Retry-After` (ver [límite de peticiones](../arquitectura.md#límite-de-peticiones)). El login y aceptar invitación, que se usan sin credencial, tienen en cambio un límite por IP.
 
 | Quién | Credencial | Para qué |
 |---|---|---|
@@ -56,7 +56,7 @@ Deja la cookie `crm_session` (HttpOnly, SameSite=Strict, Secure fuera de Desarro
 |---|---|
 | 400 | Falta el email o no tiene formato válido, o la contraseña está vacía o supera 128 caracteres. No cuenta como intento. |
 | 401 | Email desconocido, contraseña incorrecta, usuario desactivado o invitación sin aceptar. Siempre el mismo mensaje. |
-| 429 | El email agotó sus intentos (tenga cuenta o no). El encabezado `Retry-After` dice en cuántos segundos vence el bloqueo. Siempre el mismo mensaje. |
+| 429 | El email agotó sus intentos (tenga cuenta o no), o la IP superó su límite de peticiones (`RateLimiting:AnonymousIp`, 10 por minuto por defecto) con cualquier email. En los dos casos el encabezado `Retry-After` dice en cuántos segundos se puede reintentar. |
 
 ### Ejemplo
 
@@ -70,6 +70,7 @@ curl -i -c cookies.txt -X POST http://localhost:5207/auth/login \
 - **Un solo 401 para todo.** Si la respuesta dijera "ese email no existe", serviría para averiguar quién tiene cuenta. Cuando el email no existe, igual se verifica la contraseña contra un hash de relleno, para que la respuesta tarde lo mismo.
 - **400 para peticiones mal formadas.** Un email sin formato o una contraseña vacía no dicen nada de la base, así que se pueden explicar. Tampoco cuentan como intento.
 - **Bloqueo de 15 minutos tras 5 intentos sin éxito, por email y no por usuario.** Frena a quien prueba contraseñas contra un email concreto. Se aplica igual a emails sin cuenta: si solo se bloquearan los que existen, provocar el 429 serviría para averiguar quién tiene cuenta. Mientras dura, ni la contraseña correcta entra, y los intentos no alargan el bloqueo (si no, bastaría un intento cada pocos minutos para dejar fuera a alguien para siempre). Un login correcto, aceptar una invitación o que un admin restablezca el acceso borran el contador.
+- **Además, un límite por IP.** El bloqueo por email no frena a quien prueba una contraseña común contra mil emails distintos (*password spraying*): cada email recibe un solo intento. El límite por IP sí, porque cuenta todas las peticiones de esa IP sin importar el email. No reemplaza al bloqueo por email: un atacante con muchas IPs sigue chocando con él.
 - **El intento se cuenta antes de verificar la contraseña**, en un solo `INSERT ... ON CONFLICT` atómico (tabla `login_attempts`). Si se contara después, cien peticiones simultáneas leerían "0 intentos" a la vez y verificarían cien contraseñas. Así, como mucho 5 llegan a verificarse.
 - **Cookie y no un token en el navegador.** Un token guardado en `localStorage` lo puede leer cualquier script de la página; una cookie HttpOnly no. `SameSite=Strict` hace que el navegador no la envíe en peticiones que nacen en otro sitio, lo que frena CSRF. Ver [decisiones](../decisiones.md).
 
@@ -120,6 +121,7 @@ Igual que `POST /auth/login`, con la cookie de sesión.
 | Código | Cuándo |
 |---|---|
 | 400 | Token desconocido, ya usado o vencido; usuario desactivado; contraseña fuera de límites. |
+| 429 | La IP superó su límite de peticiones, el mismo del login. El encabezado `Retry-After` dice en cuántos segundos se puede reintentar. |
 
 ### Ejemplo
 

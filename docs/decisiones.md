@@ -258,7 +258,7 @@ GROUP BY o.customer_id
 
 ## Métricas sin AccountId
 
-**Decisión.** Las métricas propias (`crm.auth.logins`, `crm.auth.rejections`, `crm.webhooks.deliveries`) solo llevan etiquetas de un conjunto fijo (resultado, motivo). La empresa va en los logs y en las trazas (`crm.account_id`), nunca en una métrica.
+**Decisión.** Las métricas propias (`crm.auth.logins`, `crm.auth.rejections`, `crm.webhooks.deliveries`, `crm.ratelimit.rejections`) solo llevan etiquetas de un conjunto fijo (resultado, motivo). La empresa va en los logs y en las trazas (`crm.account_id`), nunca en una métrica.
 
 **Por qué.** Cada combinación distinta de etiquetas es una serie nueva, y en CloudWatch se paga por serie. Con `AccountId` como etiqueta, el costo crecería con cada empresa nueva. Las alarmas responden "¿hay un problema?" y para eso basta el total; "¿a quién le pasa?" se responde después en los logs.
 
@@ -279,3 +279,13 @@ GROUP BY o.customer_id
 **Decisión.** `/health/live` solo dice que el proceso responde; `/health/ready` además revisa Postgres con un límite de 3 segundos. `/health` se conserva igual que antes.
 
 **Por qué.** Son dos preguntas con respuestas distintas. Si Postgres cae, la instancia no puede atender (ready falla y el balanceador deja de mandarle tráfico), pero reiniciarla no arregla nada, así que live sigue en 200 y el orquestador no la reinicia en bucle. Se exponen con `MapGet` en lugar de `MapHealthChecks` para que salgan documentadas en Swagger como el resto. No devuelven detalles del error: el motivo va al log.
+
+---
+
+## Límite de peticiones en la API, por credencial, y en memoria
+
+**Decisión.** El límite lo pone la propia API con el middleware de ASP.NET Core: uno por API key y uno por usuario con sesión en `/api`, y uno por IP solo en las rutas sin credencial (login, aceptar invitación, alta de empresas). Ventana fija de un minuto, sin cola, con los contadores en la memoria de cada instancia. Delante, al desplegar, AWS WAF con reglas por IP.
+
+**Por qué.** El WAF solo ve IPs y no sabe de qué empresa es una petición, así que no puede evitar que una empresa sature la API para las demás: eso solo lo sabe la API después de leer la key. Por eso hay dos capas: el WAF frena las inundaciones baratas antes de que lleguen, y la API reparte la capacidad entre empresas. En `/api` se cuenta por credencial y no por IP porque toda una oficina puede salir por la misma IP. Cada key tiene su propio contador y no uno por empresa: así una integración en bucle no deja sin servicio al resto de integraciones de su empresa, ni al dashboard. En las rutas anónimas no hay credencial, así que la IP es lo único con qué contar, y el límite cubre lo que el bloqueo por email no ve: una contraseña probada contra muchos emails.
+
+**Descartado por ahora.** Redis para compartir los contadores entre instancias: con una o dos instancias, que una key llegue al doble del límite no es un problema, y Redis añade un servicio más que operar y una dependencia en cada petición. Se añade cuando haya varias instancias y el límite tenga que ser exacto. Ventana deslizante o token bucket: suavizan los picos en el borde del minuto, pero la ventana fija es la más fácil de explicar a quien integra ("600 por minuto") y basta para el objetivo.

@@ -2,7 +2,7 @@
 
 La línea de tiempo es el historial de todo lo que le pasa a un cliente. Cada cambio deja un evento en la tabla `events`, en la misma transacción que el cambio, y ese evento nunca se modifica.
 
-Todos los errores tienen el cuerpo `{ "title": "...", "status": 404, "traceId": "..." }`.
+Todos los errores tienen el cuerpo `{ "title": "...", "status": 404, "traceId": "..." }`. Cada API key y cada sesión tienen un límite de peticiones por minuto: al superarlo, cualquier ruta responde 429 con el encabezado `Retry-After` (ver [límite de peticiones](../arquitectura.md#límite-de-peticiones)).
 
 ---
 

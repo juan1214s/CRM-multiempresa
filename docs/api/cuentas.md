@@ -1,6 +1,6 @@
 # Cuentas
 
-Una cuenta es una empresa que usa el CRM. Cada empresa tiene sus API keys (para integraciones) y sus usuarios (personas que entran con contraseña, ver [usuarios y sesión](usuarios-y-sesion.md)). Todo lo que hace en `/api` queda limitado a sus propios datos.
+Una cuenta es una empresa que usa el CRM. Cada empresa tiene sus API keys (para integraciones) y sus usuarios (personas que entran con contraseña, ver [usuarios y sesión](usuarios-y-sesion.md)). Todo lo que hace en `/api` queda limitado a sus propios datos. Cada API key y cada sesión tienen un límite de peticiones por minuto: al superarlo, cualquier ruta responde 429 con el encabezado `Retry-After` (ver [límite de peticiones](../arquitectura.md#límite-de-peticiones)).
 
 ---
 
@@ -48,6 +48,7 @@ La key se llama "Clave inicial". El token se le entrega al administrador para qu
 | 400 | `name` vacío o de más de 200 caracteres, `currency` que no son 3 letras, `ownerEmail` vacío o mal formado, o JSON mal formado. |
 | 401 | Falta `X-Admin-Key` o no coincide con la configurada. |
 | 409 | Ya existe un usuario con `ownerEmail`. No se crea nada. |
+| 429 | La IP superó su límite de peticiones a las rutas sin credencial (`RateLimiting:AnonymousIp`, 10 por minuto por defecto). El encabezado `Retry-After` dice en cuántos segundos se puede reintentar. |
 | 503 | El servidor no tiene `Admin:Key` configurada (es el valor por defecto en `appsettings.json`). |
 
 Todos los errores tienen el cuerpo `{ "title": "...", "status": 400, "traceId": "..." }`.

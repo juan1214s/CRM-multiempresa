@@ -30,3 +30,5 @@ Se construye un paso a la vez según la sección 6 de la guía; no avanzar hasta
   live/ready e IP en users/api_keys (fuera de la guía original; rama `feature/logs-y-monitoreo`, ver docs/observabilidad.md)
 - [x] Paso 12. Esquema con migraciones de EF Core y despliegue con `migrations bundle` (fuera de la guía original;
   rama `feature/migraciones-ef-core`, ver docs/arquitectura.md "El esquema vive en las migraciones")
+- [x] Paso 13. Rate limiting: límite por API key, por sesión y por IP en login, aceptar invitación y alta de empresas
+  (fuera de la guía original; rama `feature/rate-limiting`, ver docs/arquitectura.md "Límite de peticiones")

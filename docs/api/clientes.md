@@ -1,6 +1,6 @@
 # Clientes
 
-Un cliente es una persona que atiende una empresa. Todas las rutas exigen `X-Api-Key` y solo ven clientes de la empresa dueña de esa key que no estén borrados.
+Un cliente es una persona que atiende una empresa. Todas las rutas exigen `X-Api-Key` y solo ven clientes de la empresa dueña de esa key que no estén borrados. Cada API key y cada sesión tienen un límite de peticiones por minuto: al superarlo, cualquier ruta responde 429 con el encabezado `Retry-After` (ver [límite de peticiones](../arquitectura.md#límite-de-peticiones)).
 
 > **Nota para Windows:** si un `curl` con tildes (por ejemplo `"Medellín"`) responde 400 por JSON inválido, es la terminal enviando el texto en otra codificación. Guarda el cuerpo en un archivo UTF-8 y envíalo con `--data-binary @archivo.json`.
 
