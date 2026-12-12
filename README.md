@@ -59,6 +59,7 @@ Toda respuesta lleva el encabezado `X-Trace-Id`, y todo error lo repite en el cu
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Variable de entorno | Sin valor: OpenTelemetry apagado. Con `http://localhost:4317`, envía trazas, métricas y logs a ese collector. |
 | `OTEL_SERVICE_NAME` | Variable de entorno | `crm-api`. |
 | `Observability:TraceSampleRatio` | `appsettings.json` | `1.0`. Fracción de trazas que se guardan (de 0 a 1). |
+| `RateLimiting:ApiKey` / `Session` / `AnonymousIp` | `appsettings.json` | `PermitLimit` 600 / 300 / 10 por `WindowSeconds` 60. Peticiones por minuto por API key, por usuario con sesión y por IP en login, aceptar invitación y alta de empresas. Al superarlo, 429 con `Retry-After`. Ver [`docs/arquitectura.md`](docs/arquitectura.md#límite-de-peticiones). |
 
 Para usar otra base sin tocar archivos del repositorio:
 

@@ -4,12 +4,17 @@ using Crm.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddOpenApi(o => o.AddDocumentTransformer<SecuritySchemesTransformer>());
+builder.Services.AddOpenApi(o =>
+{
+    o.AddDocumentTransformer<SecuritySchemesTransformer>();
+    o.AddDocumentTransformer<RateLimitResponsesTransformer>();
+});
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddStructuredLogging();
 builder.Services.AddClientAddress(builder.Configuration);
 builder.Services.AddCrmHealthChecks();
+builder.Services.AddCrmRateLimiting(builder.Configuration);
 builder.AddOpenTelemetryIfConfigured();
 
 builder.Services.AddApplication();
@@ -39,6 +44,9 @@ if (app.Environment.IsDevelopment())
 
 app.UseAuthentication();
 app.UseMiddleware<ApiKeyMiddleware>();
+// Después de ApiKeyMiddleware: el límite de /api es por API key o por usuario, y hay que saber quién llama.
+// Una petición sin credencial ya salió con 401 y no gasta el contador de nadie.
+app.UseRateLimiter();
 
 app.MapHealthEndpoints();
 app.MapAccountEndpoints();

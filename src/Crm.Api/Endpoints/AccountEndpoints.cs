@@ -19,11 +19,14 @@ public static class AccountEndpoints
                 "Requiere el encabezado X-Admin-Key. Crea la empresa, su primera API key y su primer usuario (administrador) en un solo guardado. " +
                 "La key y el token de invitación en claro solo aparecen en esta respuesta: en la base quedan sus hashes SHA-256. " +
                 "El token se entrega a la persona de ownerEmail para que fije su contraseña en POST /auth/accept-invitation. " +
-                "Responde 409 si ya existe un usuario con ese email y 503 si el servidor no tiene configurada una clave de administración. No levanta eventos.")
+                "Responde 409 si ya existe un usuario con ese email y 503 si el servidor no tiene configurada una clave de administración. " +
+                "Tiene el mismo límite por IP que el login (frena a quien prueba claves de administración): al superarlo responde 429 con Retry-After. No levanta eventos.")
+            .RequireRateLimiting(RateLimitingExtensions.AnonymousIpPolicy)
             .Produces<CreateAccountResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         app.MapGet("/api/me", GetCurrentAccountAsync)

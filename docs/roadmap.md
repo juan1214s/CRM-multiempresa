@@ -38,7 +38,7 @@ Pendiente:
 
 ## 5. Operación
 
-- **Rate limiting por API key** con el middleware integrado de ASP.NET Core.
+- **Rate limiting ✅** Límite por API key, por sesión y por IP en las rutas sin credencial, con el middleware integrado de ASP.NET Core ([arquitectura](arquitectura.md#límite-de-peticiones)). Falta al desplegar: reglas por IP en AWS WAF delante del balanceador, y mover los contadores a Redis (ElastiCache) si hay varias instancias y el límite debe ser exacto. Más adelante, límites distintos por empresa si hay planes.
 - **Observabilidad ✅** Logs JSON, eventos de seguridad y auditoría, `traceId` en cada respuesta, OpenTelemetry (trazas, métricas, logs), health checks `live`/`ready` y última IP de usuarios y keys ([observabilidad](observabilidad.md)). Falta: una métrica de entregas de webhook pendientes (un gauge que consulte la base) y desplegar el ADOT Collector y las alarmas cuando exista la infraestructura en AWS.
 - **Limpieza del outbox:** archivar o borrar entregas `delivered` viejas para que la tabla no crezca sin fin.
 - **CI:** compilar, probar (Testcontainers funciona en GitHub Actions) y revisar dependencias en cada push.

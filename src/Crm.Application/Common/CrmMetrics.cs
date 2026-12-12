@@ -14,6 +14,7 @@ public sealed class CrmMetrics
     private readonly Counter<long> _logins;
     private readonly Counter<long> _authRejections;
     private readonly Counter<long> _webhookDeliveries;
+    private readonly Counter<long> _rateLimited;
 
     public CrmMetrics(IMeterFactory meterFactory)
     {
@@ -27,6 +28,9 @@ public sealed class CrmMetrics
         _webhookDeliveries = meter.CreateCounter<long>(
             "crm.webhooks.deliveries", unit: "{delivery}",
             description: "Intentos de entrega de webhooks por resultado: delivered, retrying o exhausted.");
+        _rateLimited = meter.CreateCounter<long>(
+            "crm.ratelimit.rejections", unit: "{request}",
+            description: "Peticiones rechazadas con 429 por superar el límite, por límite: apikey, session o anonymous_ip.");
     }
 
     public void LoginSucceeded() => _logins.Add(1, new KeyValuePair<string, object?>("result", "success"));
@@ -40,4 +44,7 @@ public sealed class CrmMetrics
 
     // result: delivered, retrying (falló y se reintentará) o exhausted (agotó los reintentos).
     public void WebhookDelivery(string result) => _webhookDeliveries.Add(1, new KeyValuePair<string, object?>("result", result));
+
+    // limit: apikey, session o anonymous_ip. Nunca la key ni la IP: el detalle está en el log RateLimited.
+    public void RateLimited(string limit) => _rateLimited.Add(1, new KeyValuePair<string, object?>("limit", limit));
 }

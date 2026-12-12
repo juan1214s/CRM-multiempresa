@@ -2,7 +2,7 @@
 
 Una tarea es un pendiente del equipo sobre un cliente: llamarlo, enviarle una cotización, revisar un reclamo. Cada tarea pertenece a un cliente y su creación y su cierre aparecen en la línea de tiempo de ese cliente.
 
-Todas las rutas exigen `X-Api-Key`. Los errores tienen el cuerpo `{ "title": "...", "status": 400, "traceId": "..." }`.
+Todas las rutas exigen `X-Api-Key`. Los errores tienen el cuerpo `{ "title": "...", "status": 400, "traceId": "..." }`. Cada API key y cada sesión tienen un límite de peticiones por minuto: al superarlo, cualquier ruta responde 429 con el encabezado `Retry-After` (ver [límite de peticiones](../arquitectura.md#límite-de-peticiones)).
 
 ---
 

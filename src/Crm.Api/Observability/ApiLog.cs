@@ -34,4 +34,10 @@ internal static partial class ApiLog
     [LoggerMessage(EventId = 2003, EventName = "AdminKeyNotConfigured", Level = LogLevel.Warning,
         Message = "Se intentó dar de alta una empresa pero falta Admin:Key (ip {ClientIp})")]
     public static partial void AdminKeyNotConfigured(ILogger logger, string? clientIp);
+
+    // Sin la key: solo su id (o el del usuario), que basta para saber a quién avisar o qué key revocar.
+    [LoggerMessage(EventId = 2004, EventName = "RateLimited", Level = LogLevel.Warning,
+        Message = "Límite {Limit} superado en {Method} {Path} (cuenta {AccountId}, key {ApiKeyId}, usuario {UserId}, ip {ClientIp})")]
+    public static partial void RateLimited(
+        ILogger logger, string limit, string method, string path, long? accountId, long? apiKeyId, long? userId, string? clientIp);
 }

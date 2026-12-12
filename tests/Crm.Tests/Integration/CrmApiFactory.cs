@@ -28,6 +28,12 @@ public sealed class CrmApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         // al arrancar, y así llega antes que appsettings.Development.json con la base local.
         Environment.SetEnvironmentVariable("ConnectionStrings__Crm", ConnectionString);
         Environment.SetEnvironmentVariable("Admin__Key", AdminKey);
+
+        // Todas las pruebas llaman desde la misma IP y crean cuentas sin parar: con los límites reales
+        // chocarían entre sí. Los límites se prueban aparte, con valores bajos (RateLimitingTests).
+        Environment.SetEnvironmentVariable("RateLimiting__ApiKey__PermitLimit", "1000000");
+        Environment.SetEnvironmentVariable("RateLimiting__Session__PermitLimit", "1000000");
+        Environment.SetEnvironmentVariable("RateLimiting__AnonymousIp__PermitLimit", "1000000");
     }
 
     // Contexto directo sobre la base de pruebas, sin pasar por la API. accountId 0 no ve filas de ninguna empresa.
