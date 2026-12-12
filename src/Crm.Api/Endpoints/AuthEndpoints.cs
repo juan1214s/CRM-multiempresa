@@ -18,7 +18,9 @@ public static class AuthEndpoints
                 $"o la contraseña está vacía o supera {Crm.Domain.User.PasswordMaxLength} caracteres. Cualquier fallo de credenciales responde el mismo 401, " +
                 $"sin decir si el email existe. Tras {Crm.Domain.LoginThrottle.MaxAttempts} intentos sin éxito, el email queda bloqueado " +
                 $"{Crm.Domain.LoginThrottle.LockoutDuration.TotalMinutes:0} minutos y responde 429 con el encabezado Retry-After (en segundos), " +
-                "tenga cuenta o no. Los intentos durante el bloqueo no lo alargan. No levanta eventos.")
+                "tenga cuenta o no. Los intentos durante el bloqueo no lo alargan. Además, cada IP tiene un límite de peticiones por minuto " +
+                "(RateLimiting:AnonymousIp, 10 por defecto) sin importar el email: al superarlo también responde 429 con Retry-After. No levanta eventos.")
+            .RequireRateLimiting(RateLimitingExtensions.AnonymousIpPolicy)
             .Produces<CurrentAccountResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
@@ -36,9 +38,12 @@ public static class AuthEndpoints
             .WithSummary("Acepta una invitación, fija la contraseña e inicia sesión.")
             .WithDescription(
                 "El token es de un solo uso y vence a las 72 horas. La contraseña debe tener entre 12 y 128 caracteres. " +
-                "Si todo es correcto, deja la cookie de sesión igual que el login. No levanta eventos.")
+                "Si todo es correcto, deja la cookie de sesión igual que el login. Tiene el mismo límite por IP que el login: " +
+                "al superarlo responde 429 con Retry-After. No levanta eventos.")
+            .RequireRateLimiting(RateLimitingExtensions.AnonymousIpPolicy)
             .Produces<CurrentAccountResponse>()
-            .ProducesProblem(StatusCodes.Status400BadRequest);
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         app.MapPost("/api/me/password", ChangePasswordAsync)
             .WithTags("Sesión")
