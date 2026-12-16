@@ -14,7 +14,8 @@ namespace Crm.Tests;
 [Collection(IntegrationCollection.Name)]
 public class SecurityHeadersTests(CrmApiFactory factory)
 {
-    private const string Hsts = "max-age=31536000; includeSubDomains";
+    // El valor por defecto (appsettings.json): un día y sin subdominios, para un despliegue nuevo.
+    private const string Hsts = "max-age=86400";
 
     private static void AssertSecurityHeaders(HttpResponseMessage response)
     {
@@ -104,6 +105,33 @@ public class SecurityHeadersTests(CrmApiFactory factory)
         var response = await client.GetAsync("/health/live");
 
         Assert.False(response.Headers.Contains("Strict-Transport-Security"));
+    }
+
+    [Theory]
+    [InlineData("365", "true", "max-age=31536000; includeSubDomains")]
+    [InlineData("7", "false", "max-age=604800")]
+    [InlineData("0", "false", "max-age=0")] // le dice al navegador que olvide la regla
+    public async Task Hsts_DurationAndSubdomains_ComeFromConfiguration(string days, string subdomains, string expected)
+    {
+        await using var app = factory.WithWebHostBuilder(b => b
+            .UseEnvironment("Production")
+            .UseSetting("Hsts:MaxAgeDays", days)
+            .UseSetting("Hsts:IncludeSubDomains", subdomains));
+        var client = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://crm.ejemplo.com") });
+
+        var response = await client.GetAsync("/health/live");
+
+        Assert.Equal(expected, Assert.Single(response.Headers.GetValues("Strict-Transport-Security")));
+    }
+
+    [Fact]
+    public void Hsts_NegativeDuration_PreventsStartup()
+    {
+        // Mejor no arrancar que arrancar con una regla que nadie entiende.
+        using var app = factory.WithWebHostBuilder(b => b.UseSetting("Hsts:MaxAgeDays", "-1"));
+
+        var error = Assert.ThrowsAny<OptionsValidationException>(() => app.CreateClient());
+        Assert.Contains("Hsts:MaxAgeDays", error.Message);
     }
 
     [Fact]

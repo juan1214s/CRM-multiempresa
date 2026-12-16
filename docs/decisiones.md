@@ -294,8 +294,10 @@ GROUP BY o.customer_id
 
 ## Cabeceras de seguridad: solo las que tienen efecto en una API
 
-**Decisión.** La API envía `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin` y HSTS (un año, con subdominios, sin preload, solo fuera de Desarrollo), y apaga la cabecera `Server`. No envía CSP, `X-Frame-Options` ni `Referrer-Policy`.
+**Decisión.** La API envía `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin` y HSTS (configurable, 1 día y sin subdominios por defecto, sin preload, solo fuera de Desarrollo), y apaga la cabecera `Server`. No envía CSP, `X-Frame-Options` ni `Referrer-Policy`.
 
 **Por qué.** Cada cabecera se eligió por el ataque que frena en esta API concreta: JSON servido en el mismo dominio que el dashboard, con cookie `Secure` y `SameSite=Strict`, y el token de invitación en el `#` de la URL, que el navegador nunca envía. `no-store` es la que más aporta: las respuestas traen datos personales y, sin ella, CloudFront puede guardarlas con su caché por defecto. CSP, `frame-ancestors` y `Referrer-Policy` solo actúan cuando la respuesta se muestra como página, y un JSON no se muestra así: ponerlas daría una falsa sensación de seguridad y sumaría reglas que nadie sabe para qué están. Su lugar es el front, que sí es una página.
+
+**HSTS corto al principio.** Un año es lo habitual, pero mientras dura el navegador no deja entrar si el certificado falla, ni siquiera con el botón de "continuar", y `includeSubDomains` rompe cualquier subdominio que solo tenga HTTP. En un despliegue nuevo, sin el dominio ni el certificado probados, ese riesgo no compensa: se empieza con 1 día, sin subdominios, y se sube a 365 cambiando `Hsts:MaxAgeDays`, sin tocar código. Si hay que echarse atrás, `0` hace que cada navegador olvide la regla en su siguiente visita.
 
 **HSTS sin preload.** Entrar en la lista de precarga de los navegadores es casi irreversible y obliga a que todos los subdominios tengan HTTPS para siempre. Se decide cuando exista el dominio definitivo. Si un 500 sale sin HSTS no pasa nada: el navegador la recuerda de cualquier respuesta anterior.
