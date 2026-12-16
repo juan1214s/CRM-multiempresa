@@ -130,6 +130,16 @@ public class WebhookApiTests(CrmApiFactory factory)
         Assert.Equal(HttpStatusCode.BadRequest, (await api.GetAsync("/api/webhooks/deliveries?status=enviada")).StatusCode);
     }
 
+    // El sender registrado es el HTTP real, con la política de salida por defecto (bloqueo de SSRF).
+    [Fact]
+    public void RegisteredSender_IsTheHttpSenderWithTheDefaultPolicy()
+    {
+        using var scope = factory.Services.CreateScope();
+
+        Assert.IsType<HttpWebhookSender>(scope.ServiceProvider.GetRequiredService<IWebhookSender>());
+        Assert.Same(WebhookEgressPolicy.Default, scope.ServiceProvider.GetRequiredService<WebhookEgressPolicy>());
+    }
+
     [Fact]
     public void Worker_IsNotRegisteredByDefault()
     {
