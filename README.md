@@ -12,10 +12,10 @@ Es un proyecto de portafolio: además de funcionar, cada decisión está explica
 - **Línea de tiempo** inmutable: cada cambio guarda un evento en la misma transacción que el cambio.
 - **Tareas** sobre clientes.
 - **Órdenes** que envía la tienda: idempotentes por `externalId`, con validación de totales en `decimal`, máquina de estados, resumen de gasto por cliente calculado en la base y un listado con filtros por fecha de compra o de modificación, número de la tienda, id del pago, estados y datos del cliente.
-- **Webhooks** con patrón *outbox*: suscripciones, entregas pendientes, firma HMAC-SHA256, reintentos con espera creciente y un despachador. Solo un admin con sesión gestiona las suscripciones; con API key responden 403. El envío HTTP real queda fuera de alcance: hoy un sender de relleno solo escribe en el log.
+- **Webhooks** con patrón *outbox*: suscripciones, entregas pendientes, firma HMAC-SHA256, reintentos con espera creciente y envío HTTPS con bloqueo de destinos internos (SSRF), sin redirecciones y con tiempo límite. Las entregas se reservan antes de enviarse, así que dos procesos no envían la misma. Solo un admin con sesión gestiona las suscripciones; con API key responden 403.
 - **Observabilidad.** Logs JSON con un registro por petición (empresa, ruta, código, duración, IP), eventos de seguridad y auditoría con `EventId` fijos, y un `traceId` en cada respuesta que lleva al log y a la traza exactos. OpenTelemetry (trazas con cada consulta SQL y métricas) cuando se configura un collector, health checks `live`/`ready`, y la última IP de cada usuario y cada API key guardada en la base. Ver [`docs/observabilidad.md`](docs/observabilidad.md).
 - **Swagger** con todas las rutas, sus respuestas posibles y el botón "Authorize".
-- **417 pruebas**: unitarias e integración con Testcontainers.
+- **510 pruebas**: unitarias e integración con Testcontainers.
 
 ## Stack
 
@@ -82,9 +82,12 @@ Un cambio en `appsettings.json` se aplica sin reiniciar solo en `RateLimiting`, 
 | `Observability:TraceSampleRatio` | `appsettings.json` | `1.0`. Fracción de trazas que se guardan (de 0 a 1). |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Variable de entorno | Sin valor: OpenTelemetry apagado. Con `http://localhost:4317`, envía trazas, métricas y logs a ese collector. |
 | `OTEL_SERVICE_NAME` | Variable de entorno | `crm-api`. |
-| `Webhooks:DispatcherEnabled` | `appsettings.json` | `false`. Con el sender de relleno, encenderlo solo gastaría intentos y llevaría las entregas a `failed` sin enviar nada. |
-| `Webhooks:PollIntervalSeconds` | `appsettings.json` | `30`. Cada cuántos segundos busca entregas pendientes el despachador (mínimo 1). |
-| `Webhooks:BatchSize` | `appsettings.json` | `50`. Cuántas entregas procesa en cada vuelta. |
+| `Webhooks:DispatcherEnabled` | `appsettings.json` | `false`. Encendido, envía de verdad a las URLs de las suscripciones de la base: se enciende a propósito. |
+| `Webhooks:PollIntervalSeconds` | `appsettings.json` | `30`. Cada cuántos segundos reclama entregas pendientes el despachador (mínimo 1). |
+| `Webhooks:BatchSize` | `appsettings.json` | `50`. Cuántas entregas reclama en cada vuelta. |
+| `Webhooks:TimeoutSeconds` | `appsettings.json` | `10`. Tiempo límite de cada envío. |
+| `Webhooks:MaxParallelDeliveries` | `appsettings.json` | `4`. Envíos a la vez por proceso. |
+| `Webhooks:LeaseSeconds` | `appsettings.json` | `300`. Duración de la reserva de una entrega; debe superar el peor lote (ver [webhooks](docs/api/webhooks.md)). |
 
 Para usar otra base sin tocar archivos del repositorio:
 
@@ -188,4 +191,4 @@ Las dependencias solo apuntan hacia el dominio: Application declara las interfac
 
 ## Fuera de alcance
 
-La tienda en línea (catálogo, carrito, inventario, pagos y envíos), la infraestructura en la nube, el envío HTTP real de webhooks, segmentos guardados, envío de correos (las invitaciones se entregan a mano), segundo factor de autenticación e interfaz gráfica.
+La tienda en línea (catálogo, carrito, inventario, pagos y envíos), la infraestructura en la nube, segmentos guardados, envío de correos (las invitaciones se entregan a mano), segundo factor de autenticación e interfaz gráfica.

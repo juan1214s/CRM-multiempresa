@@ -111,6 +111,8 @@ Los `EventId` son estables: las alarmas y las consultas filtran por número, no 
 | 4001 | WebhookFailed | Warning | … + NextRetryAt | Falló y se reintentará. |
 | 4002 | WebhookExhausted | Error | DeliveryId, EventType, TargetHost, ResponseCode, Attempt, AccountId | Agotó sus 6 intentos: nadie lo volverá a intentar. |
 | 4003 | WebhookSenderError | Warning | DeliveryId, EventType, TargetHost, Attempt, AccountId + excepción | El envío lanzó una excepción (timeout, DNS…). |
+| 4004 | WebhookDestinationBlocked | Warning | DeliveryId, TargetHost, Reason, EventType, Attempt, AccountId | Seguridad: la URL apunta a la red interna o a la metadata de la nube (SSRF). No se conectó. |
+| 4005 | WebhookDeliverySkipped | Information | DeliveryId, Reason | Un aviso repetido o una entrega que ya no toca, descartado sin enviar. Muchos seguidos indican una reserva demasiado corta. |
 
 Los rangos: **1xxx** peticiones, **2xxx** seguridad, **3xxx** auditoría (quién cambió accesos o configuración), **4xxx** webhooks. Además, todo log escrito durante una petición autenticada lleva en `Scopes` el `AccountId`, `UserId` y `ApiKeyId` (lo abre `ApiKeyMiddleware`), así que un warning de EF Core o un error de un servicio también dicen de qué empresa era.
 
@@ -153,7 +155,7 @@ Se exportan por OTLP cuando OpenTelemetry está activo (ver [Activarlo](#activar
 | Origen | Métricas principales |
 |---|---|
 | ASP.NET Core | `http.server.request.duration` (histograma, por `http.route`, `http.request.method` y `http.response.status_code`): latencia y tasa de errores por ruta. `http.server.active_requests`, conexiones de Kestrel. |
-| HttpClient | `http.client.request.duration`: servirá cuando exista el sender HTTP de webhooks. |
+| HttpClient | `http.client.request.duration`: duración y códigos de los envíos de webhooks (`HttpWebhookSender`). |
 | Npgsql | Conexiones del pool (usadas, libres, esperando) y duración de comandos. |
 | System.Runtime | GC, memoria, hilos del pool, excepciones. |
 | `Crm` (propias, `CrmMetrics`) | `crm.auth.logins{result=success\|failed\|locked}`, `crm.auth.rejections{reason=missing_credentials\|invalid_api_key\|invalid_session\|read_only_key\|admin_key}`, `crm.webhooks.deliveries{result=delivered\|retrying\|exhausted}`, `crm.ratelimit.rejections{limit=apikey\|session\|anonymous_ip}`. |
@@ -315,6 +317,7 @@ Se pueden crear de dos formas: sobre las métricas de OpenTelemetry (si el ADOT 
 | Keys inválidas | Más de 100 rechazos `invalid_api_key` en 5 minutos (una integración con una key revocada, o alguien probando keys). | `{ ($.EventId = 2000) && ($.State.Reason = "invalid_api_key") }` |
 | Clave de administración | 1 o más intentos fallidos: nadie debería probarla. | `{ $.EventId = 2002 }` |
 | Webhooks perdidos | 1 o más entregas agotadas. | `{ $.EventId = 4002 }` |
-| Despachador caído | El worker registró un error en su vuelta. | `{ ($.Category = "Crm.Infrastructure.WebhookDispatcherWorker") && ($.LogLevel = "Error") }` |
+| Destino de webhook bloqueado | 1 o más: alguien suscribió una URL hacia la red interna. | `{ $.EventId = 4004 }` |
+| Despachador caído | El worker o la cola en memoria registraron un error. | `{ (($.Category = "Crm.Infrastructure.WebhookDispatcherWorker") \|\| ($.Category = "Crm.Infrastructure.InProcessWebhookQueue")) && ($.LogLevel = "Error") }` |
 
 Los umbrales son un punto de partida: conviene ajustarlos tras unas semanas viendo el tráfico normal.
