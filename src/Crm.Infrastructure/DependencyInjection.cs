@@ -48,6 +48,7 @@ public static class DependencyInjection
         services.AddScoped<IWebhookDeliveryRepository, WebhookDeliveryRepository>();
         services.AddSingleton<IWebhookSigner, HmacWebhookSigner>();
         services.AddSingleton<IWebhookSender, LoggingWebhookSender>();
+        services.AddSingleton<IWebhookQueue, InProcessWebhookQueue>();
 
         var webhookSection = configuration.GetSection(WebhookOptions.SectionName);
         services.Configure<WebhookOptions>(webhookSection);

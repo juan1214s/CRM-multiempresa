@@ -17,7 +17,8 @@ public static class DependencyInjection
         services.AddScoped<TaskService>();
         services.AddScoped<OrderService>();
         services.AddScoped<WebhookService>();
-        services.AddScoped<WebhookDispatcher>();
+        services.AddScoped<WebhookClaimer>();
+        services.AddScoped<WebhookDeliverer>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<CrmMetrics>();
         return services;

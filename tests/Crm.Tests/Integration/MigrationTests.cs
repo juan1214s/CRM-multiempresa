@@ -47,6 +47,17 @@ public class MigrationTests(CrmApiFactory factory)
         Assert.False(stored);
     }
 
+    // La reserva de las entregas (WebhookDeliveryLease): sin esta columna, reclamar falla en la base.
+    [Fact]
+    public async Task WebhookDeliveries_HaveTheLeaseColumn()
+    {
+        await using var db = factory.CreateDbContext();
+        var type = await db.Database
+            .SqlQuery<string>($"SELECT data_type AS \"Value\" FROM information_schema.columns WHERE table_name = 'webhook_deliveries' AND column_name = 'locked_until'")
+            .SingleAsync();
+        Assert.Equal("timestamp with time zone", type);
+    }
+
     // Los nombres de las restricciones llegan al cliente en el mensaje del 409 (CrmDbContext):
     // las migraciones deben conservar los nombres que tenía el esquema escrito a mano.
     [Theory]

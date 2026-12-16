@@ -26,16 +26,39 @@ internal sealed class WebhookDeliveryRepository(CrmDbContext db) : IWebhookDeliv
         return await query.OrderByDescending(d => d.Id).Take(take).ToListAsync(cancellationToken);
     }
 
-    // IgnoreQueryFilters: el despachador no tiene cuenta actual y debe ver las entregas de todas.
-    // El filtro de suscripción activa sí se escribe a mano, porque es una regla y no aislamiento.
-    public async Task<IReadOnlyList<WebhookDelivery>> GetDueAsync(
-        DateTimeOffset now, int batchSize, CancellationToken cancellationToken = default) =>
-        await db.WebhookDeliveries
+    // Una sola sentencia: elige las entregas que tocan, las bloquea saltándose las que otro proceso tiene
+    // tomadas en ese instante (SKIP LOCKED) y les pone la reserva. Dos procesos que reclaman a la vez reciben
+    // conjuntos distintos, y no queda una transacción abierta mientras se envía (los envíos tardan segundos).
+    // Sin filtro de cuenta: reclamar es un proceso del sistema y ve las entregas de todas las empresas.
+    // El filtro de suscripción activa sí va, porque es una regla y no aislamiento.
+    public async Task<IReadOnlyList<long>> ClaimDueAsync(
+        DateTimeOffset now, int batchSize, TimeSpan lease, CancellationToken cancellationToken = default)
+    {
+        var lockedUntil = now + lease;
+        return await db.Database.SqlQuery<long>($"""
+            UPDATE webhook_deliveries AS d
+            SET locked_until = {lockedUntil}
+            WHERE d.id IN (
+                SELECT due.id
+                FROM webhook_deliveries AS due
+                JOIN webhook_subscriptions AS s ON s.id = due.subscription_id
+                WHERE due.status = 'pending'
+                  AND due.next_retry_at <= {now}
+                  AND (due.locked_until IS NULL OR due.locked_until <= {now})
+                  AND s.active
+                ORDER BY due.next_retry_at, due.id
+                LIMIT {batchSize}
+                FOR UPDATE OF due SKIP LOCKED)
+            RETURNING d.id AS "Value"
+            """).ToListAsync(cancellationToken);
+    }
+
+    // IgnoreQueryFilters: quien entrega no tiene cuenta actual. La entrega trae su evento y su suscripción,
+    // y la cuenta sale de ellos, nunca de una petición.
+    public Task<WebhookDelivery?> GetForDeliveryAsync(long id, CancellationToken cancellationToken = default) =>
+        db.WebhookDeliveries
             .IgnoreQueryFilters()
             .Include(d => d.Event)
             .Include(d => d.Subscription)
-            .Where(d => d.Status == WebhookDeliveryStatus.Pending && d.NextRetryAt <= now && d.Subscription.Active)
-            .OrderBy(d => d.NextRetryAt).ThenBy(d => d.Id)
-            .Take(batchSize)
-            .ToListAsync(cancellationToken);
+            .FirstOrDefaultAsync(d => d.Id == id, cancellationToken);
 }

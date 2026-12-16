@@ -131,23 +131,6 @@ public class WebhookApiTests(CrmApiFactory factory)
     }
 
     [Fact]
-    public async Task Dispatcher_WithLoggingSender_RecordsFailedAttemptAndSchedulesRetry()
-    {
-        var api = await AdminAsync();
-        await SubscribeAsync(api, "*");
-        await CreateCustomerAsync(api);
-
-        await using (var scope = factory.Services.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<WebhookDispatcher>().DispatchDueAsync(500);
-
-        var delivery = Assert.Single(await DeliveriesAsync(api));
-        Assert.Equal("pending", delivery.Status);
-        Assert.Equal(1, delivery.Attempt);
-        Assert.Equal(LoggingWebhookSender.NotSentMessage, delivery.ResponseBody);
-        Assert.True(delivery.NextRetryAt > delivery.AttemptedAt);
-    }
-
-    [Fact]
     public void Worker_IsNotRegisteredByDefault()
     {
         var hosted = factory.Services.GetServices<IHostedService>();

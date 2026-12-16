@@ -87,6 +87,12 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options, ICurren
             // La base es la última defensa ante dos peticiones simultáneas que validaron a la vez.
             throw new ConflictException($"Ya existe un registro con esos datos ({pg.ConstraintName}).", ex);
         }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            // Solo las entidades con token de concurrencia (hoy, las entregas de webhooks): otro proceso
+            // cambió la fila entre que se leyó y se guardó.
+            throw new ConflictException("Otro proceso cambió el registro al mismo tiempo.", ex);
+        }
     }
 
     // Outbox: el cambio y su evento se guardan en la misma transacción. Así no puede quedar
