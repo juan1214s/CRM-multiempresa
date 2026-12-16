@@ -130,21 +130,14 @@ public class WebhookApiTests(CrmApiFactory factory)
         Assert.Equal(HttpStatusCode.BadRequest, (await api.GetAsync("/api/webhooks/deliveries?status=enviada")).StatusCode);
     }
 
+    // El sender registrado es el HTTP real, con la política de salida por defecto (bloqueo de SSRF).
     [Fact]
-    public async Task Dispatcher_WithLoggingSender_RecordsFailedAttemptAndSchedulesRetry()
+    public void RegisteredSender_IsTheHttpSenderWithTheDefaultPolicy()
     {
-        var api = await AdminAsync();
-        await SubscribeAsync(api, "*");
-        await CreateCustomerAsync(api);
+        using var scope = factory.Services.CreateScope();
 
-        await using (var scope = factory.Services.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<WebhookDispatcher>().DispatchDueAsync(500);
-
-        var delivery = Assert.Single(await DeliveriesAsync(api));
-        Assert.Equal("pending", delivery.Status);
-        Assert.Equal(1, delivery.Attempt);
-        Assert.Equal(LoggingWebhookSender.NotSentMessage, delivery.ResponseBody);
-        Assert.True(delivery.NextRetryAt > delivery.AttemptedAt);
+        Assert.IsType<HttpWebhookSender>(scope.ServiceProvider.GetRequiredService<IWebhookSender>());
+        Assert.Same(WebhookEgressPolicy.Default, scope.ServiceProvider.GetRequiredService<WebhookEgressPolicy>());
     }
 
     [Fact]

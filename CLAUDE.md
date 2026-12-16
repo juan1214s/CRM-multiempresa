@@ -34,3 +34,5 @@ Se construye un paso a la vez según la sección 6 de la guía; no avanzar hasta
   (fuera de la guía original; rama `feature/rate-limiting`, ver docs/arquitectura.md "Límite de peticiones")
 - [x] Paso 14. Cabeceras de seguridad: no-store, nosniff, CORP, HSTS y sin cabecera Server (fuera de la guía original;
   rama `feature/cabeceras-seguridad`, ver docs/arquitectura.md "Cabeceras de seguridad")
+- [x] Paso 15. Envío real de webhooks: HttpWebhookSender con bloqueo de SSRF, reclamar y entregar separados con reserva
+  (`locked_until`) y cola en memoria (fuera de la guía original; rama `feature/webhooks-http`, ver docs/api/webhooks.md)

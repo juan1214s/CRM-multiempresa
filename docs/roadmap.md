@@ -2,17 +2,11 @@
 
 Lo que falta para pasar de portafolio a producción, en el orden en que lo haría. Cada punto dice por qué va en ese lugar.
 
-## 1. Envío real de webhooks
+## 1. Envío real de webhooks ✅
 
-Hoy el despachador existe y está probado, pero usa `LoggingWebhookSender`, que no envía nada. El siguiente paso es un `HttpWebhookSender` que implemente `IWebhookSender`:
+Hecho: `HttpWebhookSender` con solo HTTPS, bloqueo de SSRF al conectar (se valida y se conecta a la misma IP), sin redirecciones y con tiempo límite; entregas reservadas con `locked_until` y `FOR UPDATE SKIP LOCKED`; reclamar y entregar separados detrás de `IWebhookQueue` (ver [webhooks](api/webhooks.md#cómo-se-envía) y [decisiones](decisiones.md#bloqueo-de-ssrf-al-conectar-no-antes-de-enviar)).
 
-- **Solo HTTPS**, como ya exige la suscripción.
-- **Bloqueo de SSRF:** resolver el DNS y rechazar IPs privadas, de loopback y link-local antes de conectar. Sin esto, cualquier empresa podría usar el CRM para llamar a servicios internos de la red.
-- **No seguir redirecciones:** una redirección podría llevar a una IP interna después de pasar la validación.
-- **Timeout corto** (5 a 10 segundos) y un `HttpClient` de `IHttpClientFactory`.
-- Encender `Webhooks:DispatcherEnabled` y repartir el trabajo entre instancias con `SELECT ... FOR UPDATE SKIP LOCKED`, para que dos procesos no envíen la misma entrega.
-
-**Por qué primero:** es la única pieza construida a medias, y la tienda la necesita para enterarse de cambios.
+Pendiente: la cola en SQS y las Lambdas de reclamar y entregar, cuando exista la infraestructura en AWS; un reenvío manual de entregas `failed` desde el dashboard.
 
 ## 2. Gestión de API keys ✅
 

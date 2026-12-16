@@ -11,10 +11,16 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.16" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
   </ItemGroup>
 
+  <!-- Solo para WebhookEgressPolicy.ForLocalTests: el receptor de las pruebas está en loopback y sin TLS.
+       Así ese permiso no se puede activar por configuración en un despliegue. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Crm.Tests" />
+  </ItemGroup>
 
 </Project>

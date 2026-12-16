@@ -36,6 +36,10 @@ internal sealed class WebhookDeliveryConfiguration : IEntityTypeConfiguration<We
         builder.Property(d => d.Attempt).HasDefaultValue(0);
         builder.Property(d => d.ResponseBody).HasMaxLength(WebhookDelivery.ResponseBodyMaxLength);
         builder.Property(d => d.CreatedAt).HasDefaultValueSql("now()");
+        // Token de concurrencia sobre xmin, la columna de sistema que Postgres cambia en cada UPDATE (no se crea
+        // ninguna columna). Si dos procesos intentan la misma entrega a la vez, el segundo en guardar recibe un
+        // conflicto en vez de pisar el resultado del primero.
+        builder.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
         builder.HasOne(d => d.Event).WithMany().HasForeignKey(d => d.EventId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne(d => d.Subscription).WithMany().HasForeignKey(d => d.SubscriptionId).OnDelete(DeleteBehavior.Cascade);
 

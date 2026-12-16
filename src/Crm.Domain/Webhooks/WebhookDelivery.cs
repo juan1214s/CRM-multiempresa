@@ -34,6 +34,11 @@ public sealed class WebhookDelivery : Entity
     public string? ResponseBody { get; private set; }
     public DateTimeOffset? AttemptedAt { get; private set; }
     public DateTimeOffset? NextRetryAt { get; private set; }
+
+    // Reserva temporal: hasta esta hora ningún otro proceso la reclama. La pone el reclamo en una sola
+    // sentencia SQL (no pasa por la entidad) y la limpia el resultado del intento. Si el proceso que la
+    // reservó muere antes de marcarla, la reserva vence y otro la retoma.
+    public DateTimeOffset? LockedUntil { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
     // Recibe el evento y no su Id: se crea en el mismo guardado que el evento,
@@ -55,6 +60,12 @@ public sealed class WebhookDelivery : Entity
             CreatedAt = now
         };
     }
+
+    // Si todavía toca intentarla. Quien entrega lo comprueba antes de enviar: un aviso repetido
+    // (SQS entrega al menos una vez, o dos procesos con el mismo id) encuentra la entrega ya resuelta
+    // o con el siguiente intento en el futuro, y no se envía dos veces.
+    public bool IsDue(DateTimeOffset now) =>
+        Status == WebhookDeliveryStatus.Pending && NextRetryAt is { } next && next <= now;
 
     public void MarkDelivered(int statusCode, string? responseBody, DateTimeOffset now)
     {
@@ -90,6 +101,7 @@ public sealed class WebhookDelivery : Entity
 
     private void Record(int? statusCode, string? responseBody, DateTimeOffset now)
     {
+        LockedUntil = null;
         ResponseCode = statusCode;
         // Se corta y no se rechaza: la respuesta del receptor no es culpa de nadie aquí,
         // y lo que interesa para depurar son los primeros caracteres.

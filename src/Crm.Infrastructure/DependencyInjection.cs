@@ -47,7 +47,12 @@ public static class DependencyInjection
         services.AddScoped<IWebhookSubscriptionRepository, WebhookSubscriptionRepository>();
         services.AddScoped<IWebhookDeliveryRepository, WebhookDeliveryRepository>();
         services.AddSingleton<IWebhookSigner, HmacWebhookSigner>();
-        services.AddSingleton<IWebhookSender, LoggingWebhookSender>();
+        // El envío real. El handler sale de la política de salida (bloqueo de SSRF, sin redirecciones ni proxy);
+        // IHttpClientFactory lo reutiliza y lo renueva. La política no se configura: no hay forma de apagarla.
+        services.AddSingleton(WebhookEgressPolicy.Default);
+        services.AddHttpClient<IWebhookSender, HttpWebhookSender>()
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<WebhookEgressPolicy>().CreateHandler());
+        services.AddSingleton<IWebhookQueue, InProcessWebhookQueue>();
 
         var webhookSection = configuration.GetSection(WebhookOptions.SectionName);
         services.Configure<WebhookOptions>(webhookSection);

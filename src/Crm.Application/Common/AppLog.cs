@@ -103,6 +103,19 @@ internal static partial class AppLog
     public static partial void WebhookSenderError(
         ILogger logger, Exception exception, long deliveryId, string eventType, string targetHost, int attempt, long accountId);
 
+    // Evento de seguridad: alguien suscribió una URL que apunta a la red interna o a la metadata de la nube
+    // (SSRF). No se conectó. Solo el host, nunca la URL completa.
+    [LoggerMessage(EventId = 4004, EventName = "WebhookDestinationBlocked", Level = LogLevel.Warning,
+        Message = "Webhook {DeliveryId} ({EventType}) bloqueado: {TargetHost} no es un destino permitido ({Reason}) en el intento {Attempt} (cuenta {AccountId})")]
+    public static partial void WebhookDestinationBlocked(
+        ILogger logger, long deliveryId, string targetHost, string reason, string eventType, int attempt, long accountId);
+
+    // Un aviso repetido (o una entrega que ya no existe) que se descarta sin enviar. Normal con una cola
+    // que entrega al menos una vez; muchos seguidos indicarían reservas demasiado cortas.
+    [LoggerMessage(EventId = 4005, EventName = "WebhookDeliverySkipped", Level = LogLevel.Information,
+        Message = "Entrega de webhook {DeliveryId} descartada sin enviar: {Reason}")]
+    public static partial void WebhookDeliverySkipped(ILogger logger, long deliveryId, string reason);
+
     // El host de una URL sin lanzar: una URL rara no debe tumbar el log ni el envío.
     public static string HostOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : "(url inválida)";
 }

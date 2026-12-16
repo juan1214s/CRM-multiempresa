@@ -17,12 +17,12 @@ flowchart LR
 | Proyecto | Contiene | Referencia a |
 |---|---|---|
 | `Crm.Domain` | Entidades con sus reglas, enums, `DomainException`, eventos de dominio, `Specification<T>` | nada |
-| `Crm.Application` | Un servicio por área (incluidos `AuthService`, `UserService` y `ApiKeyService`), DTOs, interfaces de repositorios y servicios externos, `NotFoundException`, `ConflictException`, `WebhookDispatcher` | Domain |
-| `Crm.Infrastructure` | `CrmDbContext`, repositorios, especificaciones que usan EF, hasher de API keys, hasher de contraseñas, claves de Data Protection, firma HMAC, sender de relleno, worker | Application |
+| `Crm.Application` | Un servicio por área (incluidos `AuthService`, `UserService` y `ApiKeyService`), DTOs, interfaces de repositorios y servicios externos, `NotFoundException`, `ConflictException`, `WebhookClaimer` y `WebhookDeliverer` | Domain |
+| `Crm.Infrastructure` | `CrmDbContext`, repositorios, especificaciones que usan EF, hasher de API keys, hasher de contraseñas, claves de Data Protection, firma HMAC, sender HTTP de webhooks con bloqueo de SSRF, cola en memoria, worker | Application |
 | `Crm.Api` | `Program.cs`, middleware de autenticación (API key o sesión), cookie de sesión, filtros de permisos, manejador de excepciones, endpoints por área, transformador de OpenAPI | Application, Infrastructure |
 | `Crm.Tests` | Pruebas unitarias e integración | todos |
 
-**La regla central:** Application declara las interfaces (`ICustomerRepository`, `IWebhookSender`…) e Infrastructure las implementa. Por eso el `WebhookDispatcher` se prueba entero con dobles falsos, y por eso las reglas del dominio se prueban sin base de datos.
+**La regla central:** Application declara las interfaces (`ICustomerRepository`, `IWebhookSender`…) e Infrastructure las implementa. Por eso reclamar y entregar webhooks se prueban enteros con dobles falsos, y por eso las reglas del dominio se prueban sin base de datos.
 
 ---
 
@@ -123,7 +123,7 @@ Además, Kestrel no envía la cabecera `Server`.
 - Toda entidad que pertenece a una empresa implementa `IAccountScoped`. `CrmDbContext` recorre el modelo y le aplica un filtro global con nombre: `AccountId == CurrentAccountId`. Las tablas sin `account_id` (`customer_tags`, `webhook_deliveries`) se filtran a través de la entidad de la que dependen. `login_attempts` es global a propósito: cuenta intentos por email antes de saber a qué empresa pertenece (o si existe), no es una entidad de EF y solo se escribe con SQL directo desde `LoginAttemptRepository`.
 - `CurrentAccountId` es una propiedad del contexto, no un valor capturado al construir el modelo: EF la evalúa en cada consulta. Si nadie se autenticó vale 0 y no se ve nada.
 - `Customer` tiene además un segundo filtro con nombre, `DeletedAt == null`, para el borrado lógico.
-- `IgnoreQueryFilters()` solo se usa donde todavía no hay cuenta o no debe haberla, siempre a propósito: la búsqueda de la API key, las búsquedas de usuario que averiguan la cuenta (login, invitación, validar la sesión), la comprobación de que un email no exista en ninguna empresa y el despachador de webhooks (es un proceso del sistema).
+- `IgnoreQueryFilters()` solo se usa donde todavía no hay cuenta o no debe haberla, siempre a propósito: la búsqueda de la API key, las búsquedas de usuario que averiguan la cuenta (login, invitación, validar la sesión), la comprobación de que un email no exista en ninguna empresa y reclamar y entregar webhooks (son procesos del sistema).
 - `AccountIsolationTests` comprueba sobre el DbContext que cada tabla con cuenta solo devuelve filas de la cuenta actual, que con cuenta 0 no devuelve nada, y falla si alguien agrega una entidad `IAccountScoped` sin incluirla en la prueba.
 
 ---
@@ -219,9 +219,9 @@ Si una migración falla, el bundle se detiene y la API anterior sigue funcionand
 | Unit of Work | `IUnitOfWork`, implementado por `CrmDbContext` | Un caso de uso guarda todo junto o nada. |
 | Specification | `Specification<T>` con `ToExpression`, `And` y `All`; especificaciones de texto, estado y etiqueta en Domain; tracking y `minSpent` en Infrastructure | Cada filtro es una clase combinable que EF traduce a SQL. |
 | Domain events (Observer) | `AggregateRoot.Raise`; el DbContext los recoge al guardar | El dominio anuncia qué pasó sin saber quién escucha. |
-| Outbox | `events` y `webhook_deliveries` en la misma transacción que el cambio | Nunca se avisa de algo que no se guardó. |
-| Strategy | `IApiKeyHasher`, `IWebhookSigner`, `IPasswordHasher` | Cambiar el algoritmo sin tocar a quien lo usa. |
-| Adapter | `IWebhookSender`: `LoggingWebhookSender` hoy, el sender HTTP más adelante. `IdentityPasswordHasher` envuelve el `PasswordHasher` de ASP.NET Core Identity | Quien lo usa no depende de la librería ni del medio. |
+| Outbox | `events` y `webhook_deliveries` en la misma transacción que el cambio; las entregas se reservan con `locked_until` antes de enviarse | Nunca se avisa de algo que no se guardó, y dos procesos no envían la misma entrega. |
+| Strategy | `IApiKeyHasher`, `IWebhookSigner`, `IPasswordHasher`, `IWebhookQueue` | Cambiar el algoritmo, o cómo llegan las entregas reclamadas a quien las envía (en memoria hoy, SQS mañana), sin tocar a quien lo usa. |
+| Adapter | `IWebhookSender`: `HttpWebhookSender`, con el bloqueo de SSRF en `WebhookEgressPolicy`. `IdentityPasswordHasher` envuelve el `PasswordHasher` de ASP.NET Core Identity | Quien lo usa no depende de la librería ni del medio. |
 | Endpoint filters | `RequireUserSession()`, `RequireAdmin()` | Los permisos se declaran en la ruta, no con un `if` dentro de cada handler. |
 | Middleware (cadena de responsabilidad) | `RequestLoggingMiddleware`, `ApiKeyMiddleware` | Lo que aplica a toda petición (medir y registrar, autenticar) se hace una vez y no en cada endpoint. |
 | Dependency Injection | `AddApplication`, `AddInfrastructure`, `AddCrmHealthChecks`, `AddOpenTelemetryIfConfigured` y `Program.cs` como único punto de composición | Las piezas se conectan en un solo lugar. |

@@ -172,7 +172,7 @@ GROUP BY o.customer_id
 
 **Por qué.** Escribir un hash de contraseñas propio es la forma más segura de equivocarse. El de Identity está auditado y guarda su versión dentro del hash, así que se puede subir el costo más adelante sin invalidar los existentes. El resto de Identity trae un esquema de tablas y una forma de trabajar que no encajan con el esquema propio ni con los usuarios por empresa.
 
-**Reglas.** Mínimo 12 caracteres y máximo 128, sin exigir mayúsculas ni símbolos (NIST 800-63B). Tras 5 intentos sin éxito, el email queda bloqueado 15 minutos y el login responde 429 con `Retry-After`, tenga cuenta o no. El contador vive en `login_attempts` por email, se incrementa con un `INSERT ... ON CONFLICT` atómico antes de verificar la contraseña (para que las peticiones simultáneas no se cuelen) y es la única consulta del proyecto en SQL directo: EF no tiene un equivalente atómico. Los demás fallos de credenciales responden el mismo 401, que verifica contra un hash de relleno cuando el email no existe, para no revelar qué emails tienen cuenta ni por el mensaje ni por el tiempo de respuesta.
+**Reglas.** Mínimo 12 caracteres y máximo 128, sin exigir mayúsculas ni símbolos (NIST 800-63B). Tras 5 intentos sin éxito, el email queda bloqueado 15 minutos y el login responde 429 con `Retry-After`, tenga cuenta o no. El contador vive en `login_attempts` por email, se incrementa con un `INSERT ... ON CONFLICT` atómico antes de verificar la contraseña (para que las peticiones simultáneas no se cuelen) y es una de las dos consultas del proyecto en SQL directo (la otra es reclamar entregas de webhooks): EF no tiene un equivalente atómico. Los demás fallos de credenciales responden el mismo 401, que verifica contra un hash de relleno cuando el email no existe, para no revelar qué emails tienen cuenta ni por el mensaje ni por el tiempo de respuesta.
 
 ---
 
@@ -301,3 +301,24 @@ GROUP BY o.customer_id
 **HSTS corto al principio.** Un año es lo habitual, pero mientras dura el navegador no deja entrar si el certificado falla, ni siquiera con el botón de "continuar", y `includeSubDomains` rompe cualquier subdominio que solo tenga HTTP. En un despliegue nuevo, sin el dominio ni el certificado probados, ese riesgo no compensa: se empieza con 1 día, sin subdominios, y se sube a 365 cambiando `Hsts:MaxAgeDays`, sin tocar código. Si hay que echarse atrás, `0` hace que cada navegador olvide la regla en su siguiente visita.
 
 **HSTS sin preload.** Entrar en la lista de precarga de los navegadores es casi irreversible y obliga a que todos los subdominios tengan HTTPS para siempre. Se decide cuando exista el dominio definitivo. Si un 500 sale sin HSTS no pasa nada: el navegador la recuerda de cualquier respuesta anterior.
+
+---
+
+## Bloqueo de SSRF al conectar, no antes de enviar
+
+**Decisión.** El envío de webhooks resuelve el DNS dentro del `ConnectCallback` del `SocketsHttpHandler`, rechaza el host si alguna de sus IPs es interna (loopback, privada, link-local, CGNAT, multicast, reservada, también en IPv6 y en IPv6 que esconden una IPv4) y conecta a esas mismas IPs. No sigue redirecciones ni usa proxy. La política (`WebhookEgressPolicy`) no tiene ninguna clave de configuración.
+
+**Por qué.** La URL de una suscripción la escribe una empresa. Sin el bloqueo, `https://169.254.169.254/...` haría que el CRM pidiera a la metadata de la nube sus credenciales temporales, y la respuesta quedaría guardada en la entrega, visible en el dashboard. Validar la URL antes de enviar no basta: el DNS podría responder una IP pública a la validación y una interna a la conexión (*DNS rebinding*), y una redirección llevaría a otra IP después de validar. Validar en el momento de conectar y conectar a lo validado cierra los dos huecos. Sin configuración, nadie puede apagar el bloqueo por error en un despliegue: las pruebas usan un permiso de loopback que solo existe dentro del código (`ForLocalTests`, `internal`).
+
+**Costo.** Un receptor en la red privada (por ejemplo, la tienda en la misma VPC) no puede recibir webhooks: tiene que exponer una URL HTTPS pública.
+
+---
+
+## Reclamar y entregar por separado, con la reserva en la base
+
+**Decisión.** El despachador se divide en dos casos de uso: `WebhookClaimer` reserva las entregas que tocan (columna `locked_until`, en una sola sentencia con `FOR UPDATE SKIP LOCKED`) y pasa sus ids a `IWebhookQueue`; `WebhookDeliverer` hace un intento por id y descarta sin enviar la entrega que ya no toca. Los reintentos los decide la base (`next_retry_at`), no la cola.
+
+**Por qué.** Reservar en una sola sentencia evita mantener una transacción abierta mientras se espera a un receptor, que puede tardar hasta el tiempo límite; si el proceso muere, la reserva vence y otro retoma la entrega. Separar los dos pasos permite que el mismo código corra con la cola en memoria (el worker local, o una Lambda que hace las dos cosas) o con una cola externa como SQS (una Lambda que reclama y otra que entrega), sin tocar las reglas. Que la base mande en los reintentos evita sumar dos mecanismos: SQS solo puede retrasar un mensaje 15 minutos, y las esperas llegan a 12 horas.
+
+**Costo.** La entrega es "al menos una vez": si el proceso se cae entre el envío y el guardado, el receptor recibe el aviso de nuevo. Se mitiga con el `id` del evento en el cuerpo y en `X-Webhook-Id`, y con `xmin` como token de concurrencia para que dos procesos no pisen el resultado del otro.
+
