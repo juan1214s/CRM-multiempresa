@@ -17,6 +17,8 @@ builder.Services.AddCrmHealthChecks();
 builder.Services.AddCrmRateLimiting(builder.Configuration);
 builder.AddOpenTelemetryIfConfigured();
 builder.AddCrmSecurityHeaders();
+builder.Services.AddOriginVerify(builder.Configuration);
+builder.Services.AddAWSLambdaHosting(LambdaEventSource.HttpApi);
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -37,6 +39,7 @@ app.UseForwardedHeaders();
 app.UseCrmSecurityHeaders();
 app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseExceptionHandler();
+app.UseOriginVerify();
 
 // Swagger solo en Desarrollo: en producción no quiero publicar el mapa completo de la API.
 if (app.Environment.IsDevelopment())
