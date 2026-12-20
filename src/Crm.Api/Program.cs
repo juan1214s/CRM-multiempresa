@@ -3,6 +3,7 @@ using Crm.Application;
 using Crm.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddAwsConfiguration();
 
 builder.Services.AddOpenApi(o =>
 {
