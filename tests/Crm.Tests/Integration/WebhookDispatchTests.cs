@@ -186,8 +186,19 @@ public class WebhookDispatchTests(CrmApiFactory factory)
 
     private static async Task ClaimAndDeliverAsync(IServiceProvider services)
     {
-        await using var scope = services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<WebhookClaimer>().ClaimAndEnqueueAsync(500, Lease);
+        IReadOnlyList<long> ids;
+        await using (var claimScope = services.CreateAsyncScope())
+        {
+            var clock = claimScope.ServiceProvider.GetRequiredService<TimeProvider>();
+            ids = await claimScope.ServiceProvider.GetRequiredService<IWebhookDeliveryRepository>()
+                .ClaimDueAsync(clock.GetUtcNow(), 500, Lease);
+        }
+
+        foreach (var id in ids)
+        {
+            await using var deliverScope = services.CreateAsyncScope();
+            await deliverScope.ServiceProvider.GetRequiredService<WebhookDeliverer>().DeliverAsync(id);
+        }
     }
 
     private static Task ClaimAndDeliverAsync(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> app) =>

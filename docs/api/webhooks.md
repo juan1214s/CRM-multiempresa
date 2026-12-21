@@ -9,8 +9,8 @@ Todas las rutas exigen la **sesión de un admin** (cookie `crm_session`, ver [us
 1. Un caso de uso cambia algo (por ejemplo, crea un cliente) y llama a `SaveChangesAsync`.
 2. El DbContext guarda el cambio, crea la fila en `events` y, por cada suscripción **activa** de **la misma empresa** cuyo `eventTypes` contiene ese tipo (o `*`), crea una fila en `webhook_deliveries` en estado `pending`. Todo en una sola transacción.
 3. **Reclamar** (`WebhookClaimer`): `Crm.Lambda.WebhookClaim`, disparada por EventBridge Scheduler cada minuto, reserva hasta `BatchSize` entregas pendientes y vencidas de suscripciones activas. La reserva (`locked_until`) dura `LeaseSeconds` y se pone en una sola sentencia con `FOR UPDATE SKIP LOCKED`: dos procesos a la vez nunca reciben la misma entrega.
-4. Los ids reservados pasan a una cola (`IWebhookQueue`). Hoy es una cola en memoria que los entrega en el mismo proceso, hasta `MaxParallelDeliveries` a la vez.
-5. **Entregar** (`WebhookDeliverer`): por cada id, comprueba que la entrega todavía toque (sigue `pending` y su `nextRetryAt` ya pasó), arma el cuerpo, lo firma y lo envía con `HttpWebhookSender`.
+4. Los ids reservados pasan a una cola (`IWebhookQueue`), implementada con AWS SQS (`SqsWebhookQueue`) en lotes de hasta 10 mensajes (`"42"` en el cuerpo, sin datos personales).
+5. **Entregar** (`WebhookDeliverer`): `Crm.Lambda.WebhookDeliver`, disparada por SQS con `ReportBatchItemFailures`, comprueba por cada id que la entrega todavía toque (sigue `pending` y su `nextRetryAt` ya pasó), arma el cuerpo, lo firma y lo envía con `HttpWebhookSender`.
 6. Si el envío falla, programa un reintento: 1 min, 5 min, 30 min, 2 h y 12 h. Al sexto fallo la entrega queda `failed`. Marcar el resultado libera la reserva; si el proceso muere antes, la reserva vence y otro proceso retoma la entrega.
 
 Reclamar y entregar están separados para que el mismo código sirva con otra cola: por ejemplo, una Lambda que reclama y publica en SQS, y otra que entrega cada mensaje.
@@ -56,8 +56,8 @@ Configuración en `appsettings.json` (o variables de entorno `Webhooks__*` en ca
 |---|---|---|
 | `Webhooks:BatchSize` | `50` | Cuántas entregas reclama por ejecución. |
 | `Webhooks:TimeoutSeconds` | `10` | Tiempo límite de cada intento. |
-| `Webhooks:MaxParallelDeliveries` | `4` | Cuántas entregas se envían a la vez en un proceso. Cada una usa una conexión a la base mientras dura. |
-| `Webhooks:LeaseSeconds` | `300` | Cuánto dura la reserva de una entrega reclamada. Debe superar el peor lote: `BatchSize / MaxParallelDeliveries * TimeoutSeconds` (125 s con los valores por defecto). |
+| `Webhooks:SqsQueueUrl` | `""` | URL de la cola SQS donde `Crm.Lambda.WebhookClaim` publica los ids de entrega. |
+| `Webhooks:LeaseSeconds` | `300` | Cuánto dura la reserva de una entrega reclamada. Debe superar el tiempo que el mensaje puede esperar en SQS más el envío de `Crm.Lambda.WebhookDeliver`. |
 
 ---
 

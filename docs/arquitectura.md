@@ -24,7 +24,7 @@ flowchart LR
 |---|---|---|
 | `Crm.Domain` | Entidades con sus reglas, enums, `DomainException`, eventos de dominio, `Specification<T>` | nada |
 | `Crm.Application` | Un servicio por área (incluidos `AuthService`, `UserService` y `ApiKeyService`), DTOs, interfaces de repositorios y servicios externos, `NotFoundException`, `ConflictException`, `WebhookClaimer` y `WebhookDeliverer` | Domain |
-| `Crm.Infrastructure` | `CrmDbContext`, repositorios, especificaciones que usan EF, hasher de API keys, hasher de contraseñas, claves de Data Protection, firma HMAC, sender HTTP de webhooks con bloqueo de SSRF, cola en memoria, configuración AWS (`AddAwsConfiguration` para Parameter Store y Secrets Manager) y `WorkerHost` | Application |
+| `Crm.Infrastructure` | `CrmDbContext`, repositorios, especificaciones que usan EF, hasher de API keys, hasher de contraseñas, claves de Data Protection, firma HMAC, sender HTTP de webhooks con bloqueo de SSRF, cola SQS (`SqsWebhookQueue`), configuración AWS (`AddAwsConfiguration` para Parameter Store y Secrets Manager) y `WorkerHost` | Application |
 | `Crm.Api` | `Program.cs`, hosting AWS Lambda (`AddAWSLambdaHosting`), middleware de `OriginVerify` (`X-Origin-Verify`), autenticación (API key o sesión), cookie de sesión, filtros de permisos, manejador de excepciones, endpoints por área, transformador de OpenAPI | Application, Infrastructure |
 | `Crm.Lambda.WebhookClaim` | Lambda disparada por EventBridge Scheduler cada minuto; reclama entregas vencidas y pasa sus ids a `IWebhookQueue` | Application, Infrastructure |
 | `Crm.Lambda.WebhookDeliver` | Lambda disparada por SQS con `ReportBatchItemFailures`; recibe ids de entrega y llama a `WebhookDeliverer` | Application, Infrastructure |
