@@ -15,7 +15,7 @@ Es un proyecto de portafolio: además de funcionar, cada decisión está explica
 - **Webhooks** con patrón *outbox*: suscripciones, entregas pendientes, firma HMAC-SHA256, reintentos con espera creciente y envío HTTPS con bloqueo de destinos internos (SSRF), sin redirecciones y con tiempo límite. Las entregas se reservan antes de enviarse, así que dos procesos no envían la misma. Solo un admin con sesión gestiona las suscripciones; con API key responden 403.
 - **Observabilidad.** Logs JSON con un registro por petición (empresa, ruta, código, duración, IP), eventos de seguridad y auditoría con `EventId` fijos, y un `traceId` en cada respuesta que lleva al log y a la traza exactos. OpenTelemetry (trazas con cada consulta SQL y métricas) cuando se configura un collector, health checks `live`/`ready`, y la última IP de cada usuario y cada API key guardada en la base. Ver [`docs/observabilidad.md`](docs/observabilidad.md).
 - **Swagger** con todas las rutas, sus respuestas posibles y el botón "Authorize".
-- **524 pruebas**: unitarias e integración con Testcontainers.
+- **528 pruebas**: unitarias e integración con Testcontainers.
 
 ## Stack
 
@@ -93,8 +93,8 @@ Un cambio en `appsettings.json` se aplica sin reiniciar solo en `RateLimiting`, 
 | `OTEL_SERVICE_NAME` | Variable de entorno | `crm-api`. |
 | `Webhooks:BatchSize` | `appsettings.json` | `50`. Cuántas entregas reclama `Crm.Lambda.WebhookClaim` en cada ejecución. |
 | `Webhooks:TimeoutSeconds` | `appsettings.json` | `10`. Tiempo límite de cada envío. |
-| `Webhooks:MaxParallelDeliveries` | `appsettings.json` | `4`. Envíos a la vez por proceso. |
-| `Webhooks:LeaseSeconds` | `appsettings.json` | `300`. Duración de la reserva de una entrega; debe superar el peor lote (ver [webhooks](docs/api/webhooks.md)). |
+| `Webhooks:SqsQueueUrl` | `appsettings.json` | Vacía. URL de la cola SQS donde `Crm.Lambda.WebhookClaim` publica los ids de entrega. Solo la necesita esa Lambda. |
+| `Webhooks:LeaseSeconds` | `appsettings.json` | `300`. Duración de la reserva de una entrega; debe superar la espera en SQS más el tiempo de entrega (ver [webhooks](docs/api/webhooks.md)). |
 
 Para usar otra base sin tocar archivos del repositorio:
 
@@ -113,7 +113,8 @@ Lo que hay que configurar en AWS Lambda (detrás de CloudFront + API Gateway HTT
 2. **`ForwardedHeaders__ForwardLimit=2` y `ForwardedHeaders__TrustAllProxies=true`**: solo en la Lambda API, para extraer la IP real del visitante tras CloudFront + API Gateway (protegido por `OriginVerify:Secret`).
 3. **`AllowedHosts`**: el dominio real de la API (cuando exista dominio propio).
 4. **`Hsts__MaxAgeDays`**: dejar `1` la primera semana y subirlo a `365` cuando el HTTPS esté probado.
-5. Opcional: `Webhooks__BatchSize` / `Webhooks__LeaseSeconds` / `Webhooks__TimeoutSeconds` (basta con variables de entorno en Lambda o los valores por defecto; no necesitan Parameter Store), `OTEL_EXPORTER_OTLP_ENDPOINT`, `Observability__TraceSampleRatio` y `RateLimiting`.
+5. **`Webhooks__SqsQueueUrl`**: solo en `Crm.Lambda.WebhookClaim` (URL de la cola `webhook-deliveries`).
+6. Opcional: `Webhooks__BatchSize` / `Webhooks__LeaseSeconds` / `Webhooks__TimeoutSeconds` (basta con variables de entorno en Lambda o los valores por defecto; no necesitan Parameter Store), `OTEL_EXPORTER_OTLP_ENDPOINT`, `Observability__TraceSampleRatio` y `RateLimiting`.
 
 ## Recorrido con curl
 

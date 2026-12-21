@@ -1,3 +1,4 @@
+using Amazon.SQS;
 using Crm.Application;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -52,7 +53,8 @@ public static class DependencyInjection
         services.AddSingleton(WebhookEgressPolicy.Default);
         services.AddHttpClient<IWebhookSender, HttpWebhookSender>()
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<WebhookEgressPolicy>().CreateHandler());
-        services.AddSingleton<IWebhookQueue, InProcessWebhookQueue>();
+        services.AddSingleton<IAmazonSQS>(_ => new AmazonSQSClient());
+        services.AddSingleton<IWebhookQueue, SqsWebhookQueue>();
 
         services.Configure<WebhookOptions>(configuration.GetSection(WebhookOptions.SectionName));
 

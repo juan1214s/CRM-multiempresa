@@ -318,6 +318,6 @@ Se pueden crear de dos formas: sobre las métricas de OpenTelemetry (si el ADOT 
 | Clave de administración | 1 o más intentos fallidos: nadie debería probarla. | `{ $.EventId = 2002 }` |
 | Webhooks perdidos | 1 o más entregas agotadas. | `{ $.EventId = 4002 }` |
 | Destino de webhook bloqueado | 1 o más: alguien suscribió una URL hacia la red interna. | `{ $.EventId = 4004 }` |
-| Despachador caído | Las Lambdas de reclamo o entrega (o la cola en memoria) registraron un error. | `{ (($.Category = "Crm.Lambda.WebhookClaim.Function") \|\| ($.Category = "Crm.Lambda.WebhookDeliver.Function") \|\| ($.Category = "Crm.Infrastructure.InProcessWebhookQueue")) && ($.LogLevel = "Error") }` |
+| Despachador caído | Las Lambdas de reclamo o entrega (o la cola SQS) registraron un error. | `{ (($.Category = "Crm.Lambda.WebhookClaim.Function") \|\| ($.Category = "Crm.Lambda.WebhookDeliver.Function") \|\| ($.Category = "Crm.Infrastructure.SqsWebhookQueue")) && ($.LogLevel = "Error") }` |
 
 Los umbrales son un punto de partida: conviene ajustarlos tras unas semanas viendo el tráfico normal.

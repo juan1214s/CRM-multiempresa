@@ -4,9 +4,9 @@ Lo que falta para pasar de portafolio a producción, en el orden en que lo harí
 
 ## 1. Envío real de webhooks ✅
 
-Hecho: `HttpWebhookSender` con solo HTTPS, bloqueo de SSRF al conectar (se valida y se conecta a la misma IP), sin redirecciones y con tiempo límite; entregas reservadas con `locked_until` y `FOR UPDATE SKIP LOCKED`; reclamar y entregar separados detrás de `IWebhookQueue` (ver [webhooks](api/webhooks.md#cómo-se-envía) y [decisiones](decisiones.md#bloqueo-de-ssrf-al-conectar-no-antes-de-enviar)).
+Hecho: `HttpWebhookSender` con solo HTTPS, bloqueo de SSRF al conectar (se valida y se conecta a la misma IP), sin redirecciones y con tiempo límite; entregas reservadas con `locked_until` y `FOR UPDATE SKIP LOCKED`; reclamar y entregar separados detrás de `IWebhookQueue`; `Crm.Api` en Lambda (`AddAWSLambdaHosting`), `OriginVerify`, `ForwardedHeaders` para CloudFront, lectura de Parameter Store / Secrets Manager (`AddAwsConfiguration`), `SqsWebhookQueue` y los proyectos `Crm.Lambda.WebhookClaim` y `Crm.Lambda.WebhookDeliver` (ver [webhooks](api/webhooks.md#cómo-se-envía) y [decisiones](decisiones.md#bloqueo-de-ssrf-al-conectar-no-antes-de-enviar)).
 
-Pendiente: la cola en SQS (`SqsWebhookQueue`) y pruebas con LocalStack, la infraestructura en Terraform (`infra-crm`) y los pipelines de CI; un reenvío manual de entregas `failed` desde el dashboard. Ya están listos: `Crm.Api` en Lambda (`AddAWSLambdaHosting`), `OriginVerify`, `ForwardedHeaders` para CloudFront, lectura de Parameter Store / Secrets Manager (`AddAwsConfiguration`) y los proyectos `Crm.Lambda.WebhookClaim` y `Crm.Lambda.WebhookDeliver`.
+Pendiente: la infraestructura en Terraform (`infra-crm`) y los pipelines de CI; un reenvío manual de entregas `failed` desde el dashboard. En local, las pruebas reales de AWS se ejecutan con el emulador oficial `aws-emulator` (no LocalStack).
 
 ## 2. Gestión de API keys ✅
 
