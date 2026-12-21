@@ -5,8 +5,8 @@ using Microsoft.Extensions.Options;
 
 namespace Crm.Infrastructure;
 
-// La cola en memoria: entrega los ids reclamados en este mismo proceso. La usan el worker local y la
-// versión económica (una Lambda que reclama y entrega). En producción la reemplaza una cola externa (SQS).
+// La cola en memoria: entrega los ids reclamados en este mismo proceso (usada en pruebas/local).
+// En AWS la reemplaza una cola externa (SQS).
 //
 // Cada entrega va en su propio scope, como si fuera un mensaje aparte: su propio DbContext, así que un
 // fallo o un conflicto en una no deja estado a medias en las demás. Y van varias a la vez, porque casi todo

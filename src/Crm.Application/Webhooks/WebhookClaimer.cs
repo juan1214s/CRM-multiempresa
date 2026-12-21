@@ -1,7 +1,7 @@
 namespace Crm.Application;
 
 // Caso de uso Reclamar: aparta las entregas que ya toca intentar y pasa sus ids a la cola.
-// Lo llama el worker local cada pocos segundos, o una Lambda programada con EventBridge en AWS.
+// Lo llama Crm.Lambda.WebhookClaim (disparada por EventBridge Scheduler en AWS) o las pruebas.
 // No envía nada: de eso se encarga WebhookDeliverer, en este proceso o en otro.
 public sealed class WebhookClaimer(IWebhookDeliveryRepository deliveries, IWebhookQueue queue, TimeProvider clock)
 {

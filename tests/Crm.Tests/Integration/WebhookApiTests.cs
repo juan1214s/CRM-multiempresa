@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using Crm.Application;
 using Crm.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 
 namespace Crm.Tests;
 
@@ -138,14 +137,6 @@ public class WebhookApiTests(CrmApiFactory factory)
 
         Assert.IsType<HttpWebhookSender>(scope.ServiceProvider.GetRequiredService<IWebhookSender>());
         Assert.Same(WebhookEgressPolicy.Default, scope.ServiceProvider.GetRequiredService<WebhookEgressPolicy>());
-    }
-
-    [Fact]
-    public void Worker_IsNotRegisteredByDefault()
-    {
-        var hosted = factory.Services.GetServices<IHostedService>();
-
-        Assert.DoesNotContain(hosted, s => s is WebhookDispatcherWorker);
     }
 
     // Una suscripción decide a qué URL salen los datos de los clientes: solo un admin con sesión

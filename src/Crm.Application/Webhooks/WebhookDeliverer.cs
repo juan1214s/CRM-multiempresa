@@ -4,9 +4,9 @@ using Microsoft.Extensions.Logging;
 
 namespace Crm.Application;
 
-// Caso de uso Entregar: un intento de una entrega, por id. No sabe de dónde viene el id (la cola en
-// memoria, SQS o una prueba): por eso el mismo código sirve al worker local, a la Lambda de la versión
-// económica y a la Lambda Entregar de producción. Solo depende de puertos: se prueba con dobles falsos.
+// Caso de uso Entregar: un intento de una entrega, por id. No sabe de dónde viene el id (SQS, la cola
+// en memoria o una prueba): por eso el mismo código sirve a Crm.Lambda.WebhookDeliver en AWS y a las
+// pruebas. Solo depende de puertos: se prueba con dobles falsos.
 public sealed class WebhookDeliverer(
     IWebhookDeliveryRepository deliveries,
     IWebhookSigner signer,

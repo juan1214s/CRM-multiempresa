@@ -1,15 +1,21 @@
 # Arquitectura
 
-La solución tiene cinco proyectos, y las dependencias solo apuntan hacia el dominio. El negocio no sabe que existe Postgres, ni ASP.NET, ni EF Core.
+La solución tiene siete proyectos, y las dependencias solo apuntan hacia el dominio. El negocio no sabe que existe Postgres, ni ASP.NET, ni EF Core, ni AWS.
 
 ```mermaid
 flowchart LR
-    Api[Crm.Api<br/>endpoints, middleware,<br/>errores, composición]
+    Api[Crm.Api<br/>endpoints, middleware,<br/>Lambda HTTP API]
+    Claim[Crm.Lambda.WebhookClaim<br/>reclama entregas]
+    Deliver[Crm.Lambda.WebhookDeliver<br/>entrega mensajes SQS]
     App[Crm.Application<br/>casos de uso, DTOs,<br/>puertos]
-    Infra[Crm.Infrastructure<br/>EF Core, repositorios,<br/>HMAC, worker]
+    Infra[Crm.Infrastructure<br/>EF Core, repositorios,<br/>HMAC, AWS config, WorkerHost]
     Dom[Crm.Domain<br/>entidades, reglas,<br/>eventos, Specification]
     Api --> App
     Api --> Infra
+    Claim --> App
+    Claim --> Infra
+    Deliver --> App
+    Deliver --> Infra
     Infra --> App
     App --> Dom
 ```
@@ -18,8 +24,10 @@ flowchart LR
 |---|---|---|
 | `Crm.Domain` | Entidades con sus reglas, enums, `DomainException`, eventos de dominio, `Specification<T>` | nada |
 | `Crm.Application` | Un servicio por área (incluidos `AuthService`, `UserService` y `ApiKeyService`), DTOs, interfaces de repositorios y servicios externos, `NotFoundException`, `ConflictException`, `WebhookClaimer` y `WebhookDeliverer` | Domain |
-| `Crm.Infrastructure` | `CrmDbContext`, repositorios, especificaciones que usan EF, hasher de API keys, hasher de contraseñas, claves de Data Protection, firma HMAC, sender HTTP de webhooks con bloqueo de SSRF, cola en memoria, worker | Application |
-| `Crm.Api` | `Program.cs`, middleware de autenticación (API key o sesión), cookie de sesión, filtros de permisos, manejador de excepciones, endpoints por área, transformador de OpenAPI | Application, Infrastructure |
+| `Crm.Infrastructure` | `CrmDbContext`, repositorios, especificaciones que usan EF, hasher de API keys, hasher de contraseñas, claves de Data Protection, firma HMAC, sender HTTP de webhooks con bloqueo de SSRF, cola en memoria, configuración AWS (`AddAwsConfiguration` para Parameter Store y Secrets Manager) y `WorkerHost` | Application |
+| `Crm.Api` | `Program.cs`, hosting AWS Lambda (`AddAWSLambdaHosting`), middleware de `OriginVerify` (`X-Origin-Verify`), autenticación (API key o sesión), cookie de sesión, filtros de permisos, manejador de excepciones, endpoints por área, transformador de OpenAPI | Application, Infrastructure |
+| `Crm.Lambda.WebhookClaim` | Lambda disparada por EventBridge Scheduler cada minuto; reclama entregas vencidas y pasa sus ids a `IWebhookQueue` | Application, Infrastructure |
+| `Crm.Lambda.WebhookDeliver` | Lambda disparada por SQS con `ReportBatchItemFailures`; recibe ids de entrega y llama a `WebhookDeliverer` | Application, Infrastructure |
 | `Crm.Tests` | Pruebas unitarias e integración | todos |
 
 **La regla central:** Application declara las interfaces (`ICustomerRepository`, `IWebhookSender`…) e Infrastructure las implementa. Por eso reclamar y entregar webhooks se prueban enteros con dobles falsos, y por eso las reglas del dominio se prueban sin base de datos.
@@ -51,7 +59,7 @@ sequenceDiagram
     DB-->>C: 200 ["vip"]
 ```
 
-0. **Antes de todo**, `UseForwardedHeaders` pone en `RemoteIpAddress` la IP real del cliente (solo si la petición viene de un proxy de confianza), `SecurityHeadersMiddleware` deja programadas las cabeceras de seguridad (ver [Cabeceras de seguridad](#cabeceras-de-seguridad)) y `RequestLoggingMiddleware` empieza a medir: al terminar escribe un log con la ruta, el código, la duración, la empresa y la IP, y agrega el encabezado `X-Trace-Id`. Va por fuera del manejador de excepciones para ver también los 500. Detalles en [observabilidad](observabilidad.md).
+0. **Antes de todo**, `UseForwardedHeaders` pone en `RemoteIpAddress` la IP real del cliente (con `ForwardLimit` y `TrustAllProxies` configurables para CloudFront + API Gateway), `SecurityHeadersMiddleware` deja programadas las cabeceras de seguridad (ver [Cabeceras de seguridad](#cabeceras-de-seguridad)) y `RequestLoggingMiddleware` empieza a medir: al terminar escribe un log con la ruta, el código, la duración, la empresa y la IP, y agrega el encabezado `X-Trace-Id`. Va por fuera del manejador de excepciones para ver también los 500. Justo después de `UseExceptionHandler()`, `OriginVerifyMiddleware` exige la cabecera secreta `X-Origin-Verify` (si `OriginVerify:Secret` está configurado) y responde 403 si falta, no coincide o viene duplicada, antes de tocar autenticación o base de datos. Detalles en [observabilidad](observabilidad.md).
 1. **`ApiKeyMiddleware`** solo actúa en `/api`. Calcula el SHA-256 de `X-Api-Key`, busca una key activa y guarda su cuenta en `CurrentAccount`, un servicio con vida por petición. Sin key válida responde 401, registra el rechazo con su motivo y la IP, y la petición no sigue. Si no llega key, usa la cookie de sesión (ver [Autenticación](#autenticación)). Con la cuenta resuelta, abre un scope de logs y etiqueta la traza con `AccountId`, para que todo lo que se registre después diga de qué empresa era. Enseguida, `UseRateLimiter` cuenta la petición contra el límite de esa key o de ese usuario; si lo superó, responde 429 y la petición no sigue (ver [Límite de peticiones](#límite-de-peticiones)).
 2. **El endpoint** solo traduce HTTP: recibe el DTO, llama al servicio y elige el código de respuesta. No tiene lógica de negocio.
 3. **El servicio** carga el aggregate con el repositorio, llama a sus métodos y guarda con `IUnitOfWork`. Nunca escribe eventos: los levanta el dominio y los recoge el DbContext.
