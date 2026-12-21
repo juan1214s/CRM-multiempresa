@@ -1,6 +1,6 @@
 # Webhooks
 
-Un webhook avisa a otro sistema (por ejemplo, la tienda) cuando algo pasa en el CRM. Las entregas se crean en la misma transacción que el evento, se firman con HMAC, se envían por HTTPS con bloqueo de destinos internos y se reintentan con espera creciente. El despachador está **apagado por defecto** (`Webhooks:DispatcherEnabled`): encendido, envía de verdad a las URLs de las suscripciones.
+Un webhook avisa a otro sistema (por ejemplo, la tienda) cuando algo pasa en el CRM. Las entregas se crean en la misma transacción que el evento (`Crm.Api` solo guarda filas `pending` en el *outbox*), se firman con HMAC, se envían por HTTPS con bloqueo de destinos internos y se reintentan con espera creciente. El despacho lo ejecutan las Lambdas `Crm.Lambda.WebhookClaim` y `Crm.Lambda.WebhookDeliver`.
 
 Todas las rutas exigen la **sesión de un admin** (cookie `crm_session`, ver [usuarios y sesión](usuarios-y-sesion.md)). Con una API key, aunque sea la de la tienda, o con la sesión de un `member` responden 403. Los errores tienen el cuerpo `{ "title": "...", "status": 400, "traceId": "..." }`. La sesión tiene un límite de peticiones por minuto: al superarlo responde 429 con `Retry-After` (ver [límite de peticiones](../arquitectura.md#límite-de-peticiones)).
 
@@ -8,7 +8,7 @@ Todas las rutas exigen la **sesión de un admin** (cookie `crm_session`, ver [us
 
 1. Un caso de uso cambia algo (por ejemplo, crea un cliente) y llama a `SaveChangesAsync`.
 2. El DbContext guarda el cambio, crea la fila en `events` y, por cada suscripción **activa** de **la misma empresa** cuyo `eventTypes` contiene ese tipo (o `*`), crea una fila en `webhook_deliveries` en estado `pending`. Todo en una sola transacción.
-3. **Reclamar** (`WebhookClaimer`): cada `PollIntervalSeconds`, el worker reserva hasta `BatchSize` entregas pendientes y vencidas de suscripciones activas. La reserva (`locked_until`) dura `LeaseSeconds` y se pone en una sola sentencia con `FOR UPDATE SKIP LOCKED`: dos procesos a la vez nunca reciben la misma entrega.
+3. **Reclamar** (`WebhookClaimer`): `Crm.Lambda.WebhookClaim`, disparada por EventBridge Scheduler cada minuto, reserva hasta `BatchSize` entregas pendientes y vencidas de suscripciones activas. La reserva (`locked_until`) dura `LeaseSeconds` y se pone en una sola sentencia con `FOR UPDATE SKIP LOCKED`: dos procesos a la vez nunca reciben la misma entrega.
 4. Los ids reservados pasan a una cola (`IWebhookQueue`). Hoy es una cola en memoria que los entrega en el mismo proceso, hasta `MaxParallelDeliveries` a la vez.
 5. **Entregar** (`WebhookDeliverer`): por cada id, comprueba que la entrega todavía toque (sigue `pending` y su `nextRetryAt` ya pasó), arma el cuerpo, lo firma y lo envía con `HttpWebhookSender`.
 6. Si el envío falla, programa un reintento: 1 min, 5 min, 30 min, 2 h y 12 h. Al sexto fallo la entrega queda `failed`. Marcar el resultado libera la reserva; si el proceso muere antes, la reserva vence y otro proceso retoma la entrega.
@@ -48,15 +48,13 @@ X-Webhook-Signature: t=1764638834,v1=5d41402abc4b2a76b9719d911017c592...
 
 **El receptor puede recibir un aviso más de una vez.** Pasa si responde después del tiempo límite, o si el proceso se cae después de enviar y antes de guardar el resultado. El `id` del cuerpo (y `X-Webhook-Id`) es el del evento y no cambia entre reintentos: el receptor debe guardarlo y descartar un aviso que ya procesó.
 
-Para probarlo a mano, enciende el despachador al arrancar la API (`Webhooks__DispatcherEnabled=true`) y usa como receptor una URL HTTPS pública: un servicio de prueba de webhooks, con datos inventados, o un túnel hacia un receptor local. `localhost` está bloqueado a propósito.
+Para probarlo a mano, invoca `Crm.Lambda.WebhookClaim` (o las pruebas de integración en `WebhookDispatchTests` / `WebhookLambdaTests`) usando como receptor una URL HTTPS pública: un servicio de prueba de webhooks, con datos inventados, o un túnel hacia un receptor local. `localhost` está bloqueado a propósito.
 
-Configuración en `appsettings.json`:
+Configuración en `appsettings.json` (o variables de entorno `Webhooks__*` en cada Lambda):
 
 | Clave | Por defecto | Qué hace |
 |---|---|---|
-| `Webhooks:DispatcherEnabled` | `false` | Si es `false`, el proceso en segundo plano ni siquiera se registra. Encendido, envía de verdad. |
-| `Webhooks:PollIntervalSeconds` | `30` | Cada cuánto reclama entregas vencidas. |
-| `Webhooks:BatchSize` | `50` | Cuántas entregas reclama por vuelta. |
+| `Webhooks:BatchSize` | `50` | Cuántas entregas reclama por ejecución. |
 | `Webhooks:TimeoutSeconds` | `10` | Tiempo límite de cada intento. |
 | `Webhooks:MaxParallelDeliveries` | `4` | Cuántas entregas se envían a la vez en un proceso. Cada una usa una conexión a la base mientras dura. |
 | `Webhooks:LeaseSeconds` | `300` | Cuánto dura la reserva de una entrega reclamada. Debe superar el peor lote: `BatchSize / MaxParallelDeliveries * TimeoutSeconds` (125 s con los valores por defecto). |

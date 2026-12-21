@@ -24,6 +24,8 @@
     <ProjectReference Include="..\..\src\Crm.Application\Crm.Application.csproj" />
     <ProjectReference Include="..\..\src\Crm.Infrastructure\Crm.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Crm.Api\Crm.Api.csproj" />
+    <ProjectReference Include="..\..\src\Crm.Lambda.WebhookClaim\Crm.Lambda.WebhookClaim.csproj" />
+    <ProjectReference Include="..\..\src\Crm.Lambda.WebhookDeliver\Crm.Lambda.WebhookDeliver.csproj" />
   </ItemGroup>
 
 </Project>

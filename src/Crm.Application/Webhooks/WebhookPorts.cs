@@ -25,9 +25,8 @@ public interface IWebhookDeliveryRepository
     Task<WebhookDelivery?> GetForDeliveryAsync(long id, CancellationToken cancellationToken = default);
 }
 
-// Strategy/Adapter: cómo llegan los ids reclamados a quien los entrega. En memoria, dentro del mismo
-// proceso (local y versión económica), o por una cola externa como SQS (producción). Reclamar y entregar
-// no cambian: solo cambia esta pieza.
+// Strategy/Adapter: cómo llegan los ids reclamados a quien los entrega. En memoria (pruebas/local) o
+// por una cola externa como SQS (AWS: eco, staging y prod). Reclamar y entregar no cambian: solo cambia esta pieza.
 public interface IWebhookQueue
 {
     Task EnqueueAsync(IReadOnlyList<long> deliveryIds, CancellationToken cancellationToken = default);

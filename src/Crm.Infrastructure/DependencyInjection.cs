@@ -54,12 +54,7 @@ public static class DependencyInjection
             .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<WebhookEgressPolicy>().CreateHandler());
         services.AddSingleton<IWebhookQueue, InProcessWebhookQueue>();
 
-        var webhookSection = configuration.GetSection(WebhookOptions.SectionName);
-        services.Configure<WebhookOptions>(webhookSection);
-        // El worker ni siquiera se registra si está apagado: no hay un proceso en segundo plano
-        // despertando cada 30 segundos para no hacer nada.
-        if (webhookSection.Get<WebhookOptions>()?.DispatcherEnabled == true)
-            services.AddHostedService<WebhookDispatcherWorker>();
+        services.Configure<WebhookOptions>(configuration.GetSection(WebhookOptions.SectionName));
 
         return services;
     }

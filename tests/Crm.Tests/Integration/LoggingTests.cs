@@ -4,6 +4,7 @@ using System.Text.Json;
 using Crm.Application;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Console;
@@ -136,6 +137,27 @@ public class LoggingTests(CrmApiFactory factory)
 
         var ips = app.Events(RequestCompleted).Select(r => r.State("ClientIp")).ToList();
         Assert.Equal(["203.0.113.9", "198.51.100.4"], ips);
+    }
+
+    [Fact]
+    public async Task ForwardedFor_ExtractsClientIpAcrossMultipleTrustedHopsIgnoringSpoofedHeader()
+    {
+        await using var app = factory.WithObservability(b => b.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ForwardedHeaders:ForwardLimit"] = "2",
+                ["ForwardedHeaders:TrustAllProxies"] = "true"
+            })));
+        var client = app.CreateClient();
+
+        // Orden de saltos: IP falsa del cliente, IP real agregada por CloudFront, IP de CloudFront agregada por API Gateway.
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/me");
+        request.Headers.Add(ObservedApi.RemoteIpHeader, "198.51.100.4");
+        request.Headers.Add("X-Forwarded-For", "1.2.3.4, 203.0.113.10, 130.176.50.12");
+        await client.SendAsync(request);
+
+        var ip = Assert.Single(app.Events(RequestCompleted)).State("ClientIp");
+        Assert.Equal("203.0.113.10", ip);
     }
 
     [Theory]

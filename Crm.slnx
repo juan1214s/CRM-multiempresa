@@ -4,6 +4,8 @@
     <Project Path="src/Crm.Application/Crm.Application.csproj" />
     <Project Path="src/Crm.Domain/Crm.Domain.csproj" />
     <Project Path="src/Crm.Infrastructure/Crm.Infrastructure.csproj" />
+    <Project Path="src/Crm.Lambda.WebhookClaim/Crm.Lambda.WebhookClaim.csproj" />
+    <Project Path="src/Crm.Lambda.WebhookDeliver/Crm.Lambda.WebhookDeliver.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Crm.Tests/Crm.Tests.csproj" />

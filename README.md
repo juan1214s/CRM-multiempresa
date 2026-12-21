@@ -15,7 +15,7 @@ Es un proyecto de portafolio: además de funcionar, cada decisión está explica
 - **Webhooks** con patrón *outbox*: suscripciones, entregas pendientes, firma HMAC-SHA256, reintentos con espera creciente y envío HTTPS con bloqueo de destinos internos (SSRF), sin redirecciones y con tiempo límite. Las entregas se reservan antes de enviarse, así que dos procesos no envían la misma. Solo un admin con sesión gestiona las suscripciones; con API key responden 403.
 - **Observabilidad.** Logs JSON con un registro por petición (empresa, ruta, código, duración, IP), eventos de seguridad y auditoría con `EventId` fijos, y un `traceId` en cada respuesta que lleva al log y a la traza exactos. OpenTelemetry (trazas con cada consulta SQL y métricas) cuando se configura un collector, health checks `live`/`ready`, y la última IP de cada usuario y cada API key guardada en la base. Ver [`docs/observabilidad.md`](docs/observabilidad.md).
 - **Swagger** con todas las rutas, sus respuestas posibles y el botón "Authorize".
-- **510 pruebas**: unitarias e integración con Testcontainers.
+- **524 pruebas**: unitarias e integración con Testcontainers.
 
 ## Stack
 
@@ -57,6 +57,7 @@ Hay dos archivos JSON porque ASP.NET Core lee la configuración **por capas**: c
 | 2 | `appsettings.{Entorno}.json` | Solo en ese entorno. `appsettings.Development.json` repite únicamente lo que cambia en local: logs en texto, el Postgres de `docker-compose.yml` y una `Admin:Key` de prueba. |
 | 3 | `dotnet user-secrets` | Solo en Desarrollo, en tu máquina y fuera del repositorio. Sirve para apuntar a otra base local sin tocar archivos versionados. |
 | 4 | Variables de entorno | Siempre, y pisan todo lo anterior. Es como se configura el servidor. |
+| 5 | AWS Parameter Store / Secrets Manager | Solo si existen las claves `Aws:*` (`Aws:ParameterStorePrefix`, `Aws:DbSecretId`, `Aws:OriginVerifySecretId`, `Aws:AdminKeySecretId`). En local no se registran ni se hacen llamadas a AWS. |
 
 El **entorno** lo da la variable `ASPNETCORE_ENVIRONMENT`. `Properties/launchSettings.json` la pone en `Development` al correr con `dotnet run` o desde Visual Studio. En el servidor no se define, así que vale `Production` y no se carga `appsettings.Development.json`.
 
@@ -70,21 +71,27 @@ Un cambio en `appsettings.json` se aplica sin reiniciar solo en `RateLimiting`, 
 |---|---|---|
 | `ConnectionStrings:Crm` | `appsettings.Development.json` | El Postgres de `docker-compose.yml` (puerto 5433). Vacía en `appsettings.json`: en el servidor va en una variable de entorno o en AWS Secrets Manager, nunca en el repositorio. |
 | `Admin:Key` | `appsettings.Development.json` | `dev-admin-key-solo-local`. Vacía en `appsettings.json`: fuera de Desarrollo el alta de empresas responde 503 hasta que se configure. |
+| `OriginVerify:Secret` | `appsettings.json` | Vacía: apagada en local. Si tiene valor, exige una única cabecera `X-Origin-Verify` con ese secreto (comparación en tiempo constante) o responde 403. Impide saltarse CloudFront hacia API Gateway. |
 | `AllowedHosts` | `appsettings.json` | `*`: responde a cualquier valor del encabezado `Host`. En el servidor conviene poner el dominio real (`api.tudominio.com`; varios, separados por `;`) para rechazar peticiones con un `Host` inventado. |
 | `Logging:LogLevel:Default` | `appsettings.json` | `Information`. Nivel mínimo de los logs propios. |
 | `Logging:LogLevel:Microsoft.AspNetCore` / `Microsoft.EntityFrameworkCore` | `appsettings.json` | `Warning`. Silencia el detalle interno del framework y no escribe cada consulta SQL. |
 | `Logging:Console:FormatterName` | `appsettings.json` / `appsettings.Development.json` | `json` (una línea JSON por log, para CloudWatch); `simple` en Desarrollo. |
 | `Logging:Console:FormatterOptions` | `appsettings.json` / `appsettings.Development.json` | En JSON: con scopes (empresa, usuario y key de la petición), hora UTC con milisegundos y una línea por log. En Desarrollo: sin scopes, solo la hora y una línea por log. Ver [`docs/observabilidad.md`](docs/observabilidad.md). |
-| `ForwardedHeaders:KnownProxies` / `KnownNetworks` | `appsettings.json` | Vacías: solo se cree `X-Forwarded-For` y `X-Forwarded-Proto` si vienen del loopback. Detrás de un balanceador, su IP o el CIDR de su red; si no, la IP de los logs y de la base es la del balanceador, el límite por IP lo comparten todos y HSTS no se envía. |
+| `ForwardedHeaders:ForwardLimit` | `appsettings.json` | `1`. Cantidad de proxies propios al final de `X-Forwarded-For` (mínimo 1). En AWS (CloudFront + API Gateway) vale `2`. |
+| `ForwardedHeaders:TrustAllProxies` | `appsettings.json` | `false`. En AWS vale `true` porque las IPs de borde de CloudFront rotan (solo seguro junto a `OriginVerify:Secret`). |
+| `ForwardedHeaders:KnownProxies` / `KnownNetworks` | `appsettings.json` | Vacías: con `TrustAllProxies=false`, solo se cree `X-Forwarded-For` y `X-Forwarded-Proto` si vienen del loopback o de las IPs/CIDR listados. |
+| `Aws:ParameterStorePrefix` | Variable de entorno | Vacía. En versión económica apunta al prefijo en Parameter Store (ej. `/crm/eco`). |
+| `Aws:DbSecretId` | Variable de entorno | Vacía. Nombre o ARN del secreto JSON de RDS en Secrets Manager; se traduce a `ConnectionStrings:Crm` con `SslMode=Require`. |
+| `Aws:DbHostOverride` | Variable de entorno | Vacía. Reemplaza el `host` del secreto de RDS por el endpoint de RDS Proxy cuando está configurado. |
+| `Aws:OriginVerifySecretId` | Variable de entorno | Vacía. Secreto en Secrets Manager (texto plano o JSON `{"secret": "..."}`) para `OriginVerify:Secret`. |
+| `Aws:AdminKeySecretId` | Variable de entorno | Vacía. Secreto en Secrets Manager (texto plano o JSON `{"value": "..."}`) para `Admin:Key`. |
 | `RateLimiting:ApiKey` / `Session` / `AnonymousIp` | `appsettings.json` | `PermitLimit` 600 / 300 / 10 por `WindowSeconds` 60. Peticiones por minuto por API key, por usuario con sesión y por IP en login, aceptar invitación y alta de empresas. Al superarlo, 429 con `Retry-After`. Ver [`docs/arquitectura.md`](docs/arquitectura.md#límite-de-peticiones). |
 | `Hsts:MaxAgeDays` | `appsettings.json` | `1`. Días que el navegador usará solo HTTPS en el dominio. Se sube a `365` cuando el HTTPS del dominio ya probó ser estable; `0` hace que el navegador olvide la regla. No puede ser negativo. |
 | `Hsts:IncludeSubDomains` | `appsettings.json` | `false`. Con `true`, la regla se extiende a los subdominios del dominio de la API: actívalo solo si todos tienen HTTPS. Ver [`docs/arquitectura.md`](docs/arquitectura.md#cabeceras-de-seguridad). |
 | `Observability:TraceSampleRatio` | `appsettings.json` | `1.0`. Fracción de trazas que se guardan (de 0 a 1). |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Variable de entorno | Sin valor: OpenTelemetry apagado. Con `http://localhost:4317`, envía trazas, métricas y logs a ese collector. |
 | `OTEL_SERVICE_NAME` | Variable de entorno | `crm-api`. |
-| `Webhooks:DispatcherEnabled` | `appsettings.json` | `false`. Encendido, envía de verdad a las URLs de las suscripciones de la base: se enciende a propósito. |
-| `Webhooks:PollIntervalSeconds` | `appsettings.json` | `30`. Cada cuántos segundos reclama entregas pendientes el despachador (mínimo 1). |
-| `Webhooks:BatchSize` | `appsettings.json` | `50`. Cuántas entregas reclama en cada vuelta. |
+| `Webhooks:BatchSize` | `appsettings.json` | `50`. Cuántas entregas reclama `Crm.Lambda.WebhookClaim` en cada ejecución. |
 | `Webhooks:TimeoutSeconds` | `appsettings.json` | `10`. Tiempo límite de cada envío. |
 | `Webhooks:MaxParallelDeliveries` | `appsettings.json` | `4`. Envíos a la vez por proceso. |
 | `Webhooks:LeaseSeconds` | `appsettings.json` | `300`. Duración de la reserva de una entrega; debe superar el peor lote (ver [webhooks](docs/api/webhooks.md)). |
@@ -97,14 +104,16 @@ dotnet user-secrets set "ConnectionStrings:Crm" "Host=localhost;Port=5432;Databa
 
 #### Al desplegar
 
-Lo que hay que configurar en el servidor, como variables de entorno o secretos:
+Lo que hay que configurar en AWS Lambda (detrás de CloudFront + API Gateway HTTP API), como variables de entorno o secretos:
 
-1. **`ConnectionStrings__Crm`**: la base de producción (mejor en AWS Secrets Manager).
-2. **`Admin__Key`**: una clave larga y aleatoria, si se van a dar de alta empresas desde ese servidor. Sin ella, el alta responde 503.
-3. **`ForwardedHeaders__KnownNetworks__0`**: el CIDR de la red del balanceador. Sin esto, todas las IPs son la del balanceador.
-4. **`AllowedHosts`**: el dominio real de la API.
-5. **`Hsts__MaxAgeDays`**: dejar `1` la primera semana y subirlo a `365` cuando el HTTPS esté probado.
-6. Opcional: `OTEL_EXPORTER_OTLP_ENDPOINT` y `Observability__TraceSampleRatio` para trazas y métricas, y los límites de `RateLimiting` si los de por defecto no encajan.
+1. **Secretos (`Aws__*`)**:
+   - En **staging / prod** (Secrets Manager): `Aws__DbSecretId`, `Aws__DbHostOverride` (endpoint de RDS Proxy), `Aws__OriginVerifySecretId` y, si aplica, `Aws__AdminKeySecretId`.
+   - En **económica** (Parameter Store): `Aws__ParameterStorePrefix=/crm/eco`.
+   - Las Lambdas de webhooks (`Crm.Lambda.WebhookClaim` y `Crm.Lambda.WebhookDeliver`) solo necesitan la conexión a la base, nunca `OriginVerify` ni `Admin:Key`.
+2. **`ForwardedHeaders__ForwardLimit=2` y `ForwardedHeaders__TrustAllProxies=true`**: solo en la Lambda API, para extraer la IP real del visitante tras CloudFront + API Gateway (protegido por `OriginVerify:Secret`).
+3. **`AllowedHosts`**: el dominio real de la API (cuando exista dominio propio).
+4. **`Hsts__MaxAgeDays`**: dejar `1` la primera semana y subirlo a `365` cuando el HTTPS esté probado.
+5. Opcional: `Webhooks__BatchSize` / `Webhooks__LeaseSeconds` / `Webhooks__TimeoutSeconds` (basta con variables de entorno en Lambda o los valores por defecto; no necesitan Parameter Store), `OTEL_EXPORTER_OTLP_ENDPOINT`, `Observability__TraceSampleRatio` y `RateLimiting`.
 
 ## Recorrido con curl
 

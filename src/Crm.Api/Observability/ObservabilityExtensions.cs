@@ -34,22 +34,37 @@ public static class ObservabilityExtensions
     // X-Forwarded-For solo se cree si lo pone un proxy de confianza: el loopback (por defecto) y lo que
     // diga ForwardedHeaders:KnownProxies (IPs) o KnownNetworks (CIDR, por ejemplo la VPC del balanceador).
     // Si cualquiera pudiera mandarlo, un atacante elegiría la IP que queda en los logs y en la base.
+    // En AWS (CloudFront + API Gateway HTTP API) las IPs de borde rotan, así que se activa TrustAllProxies
+    // (seguro solo porque OriginVerify garantiza que nadie se salte CloudFront) y ForwardLimit = 2.
     public static IServiceCollection AddClientAddress(this IServiceCollection services, IConfiguration configuration)
     {
-        var section = configuration.GetSection(ForwardedHeadersSection);
-        var proxies = section.GetSection("KnownProxies").Get<string[]>() ?? [];
-        var networks = section.GetSection("KnownNetworks").Get<string[]>() ?? [];
+        services.AddOptions<ForwardedHeadersOptions>()
+            .Configure<IConfiguration>((o, config) =>
+            {
+                var section = config.GetSection(ForwardedHeadersSection);
+                var forwardLimit = section.GetValue("ForwardLimit", 1);
+                if (forwardLimit < 1)
+                    throw new InvalidOperationException($"{ForwardedHeadersSection}:ForwardLimit debe ser al menos 1.");
+                var trustAllProxies = section.GetValue("TrustAllProxies", false);
+                var proxies = section.GetSection("KnownProxies").Get<string[]>() ?? [];
+                var networks = section.GetSection("KnownNetworks").Get<string[]>() ?? [];
 
-        services.Configure<ForwardedHeadersOptions>(o =>
-        {
-            o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-            // Solo el último salto: es el que agregó nuestro balanceador; los anteriores los escribe el cliente.
-            o.ForwardLimit = 1;
-            foreach (var proxy in proxies)
-                o.KnownProxies.Add(IPAddress.Parse(proxy));
-            foreach (var network in networks)
-                o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
-        });
+                o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+                // Solo los últimos N saltos (los proxies propios); los anteriores los escribe el cliente.
+                o.ForwardLimit = forwardLimit;
+                if (trustAllProxies)
+                {
+                    o.KnownProxies.Clear();
+                    o.KnownIPNetworks.Clear();
+                }
+                else
+                {
+                    foreach (var proxy in proxies)
+                        o.KnownProxies.Add(IPAddress.Parse(proxy));
+                    foreach (var network in networks)
+                        o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+                }
+            });
         return services;
     }
 
